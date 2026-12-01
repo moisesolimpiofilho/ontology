@@ -190,3 +190,111 @@ def generate_candidates(config, ontology, current_content, text, source, max_can
                   "output_tokens": getattr(usage, "output_tokens", None)},
         "raw": data,
     }
+
+
+# ---------------------------------------------------------------------------
+# Agente de publicação: notas de versão a partir do diff aprovado
+# ---------------------------------------------------------------------------
+RELEASE_NOTES_SCHEMA = _item({
+    "resumo": _STR,
+    "justificativa_impacto": _STR,
+    "mudancas": {"type": "array", "items": _item({"conceito": _STR, "descricao": _STR})},
+    "orientacoes_consumidores": _STR,
+    "riscos": {"type": "array", "items": _STR},
+})
+
+RELEASE_SYSTEM_PROMPT = """Você é o Agente de Publicação de uma plataforma de governança de ontologias OWL.
+Uma alteração já foi feita pelo Especialista de Domínio, verificada pelo raciocinador e APROVADA pelo
+Engenheiro de Conhecimento. Sua tarefa é preparar o material de publicação da nova versão, que um humano
+vai revisar antes de publicar.
+
+Regras:
+- Escreva em português, de forma objetiva, para pessoas que consomem a ontologia (equipes de projetos).
+- Baseie-se somente no diff e na proposta fornecidos; não invente mudanças.
+- "resumo": 1 a 3 frases sobre o que muda nesta versão.
+- "justificativa_impacto": por que o impacto é major, minor ou patch, segundo as regras de versionamento.
+- "mudancas": uma entrada por conceito alterado, em linguagem natural (use o nome local do conceito).
+- "orientacoes_consumidores": o que quem usa a ontologia precisa fazer (em mudança major, explique a migração;
+  sem ação necessária, diga isso).
+- "riscos": pontos de atenção para a revisão humana (lista vazia se não houver)."""
+
+MAX_CONCEPTS_IN_PROMPT = 60
+MAX_TRIPLES_PER_CONCEPT = 15
+
+
+def _diff_for_prompt(diff):
+    lines = []
+    concepts = diff["concepts"]
+    for c in concepts[:MAX_CONCEPTS_IN_PROMPT]:
+        lines.append(f"* {c['concept']} — {c['change_type']}, impacto {c['impact']} ({'; '.join(c['reasons'])})")
+        for label, triples in (("+", c["added"]), ("-", c["removed"])):
+            for t in triples[:MAX_TRIPLES_PER_CONCEPT]:
+                lines.append(f"    {label} {' '.join(t)}")
+            if len(triples) > MAX_TRIPLES_PER_CONCEPT:
+                lines.append(f"    {label} (mais {len(triples) - MAX_TRIPLES_PER_CONCEPT} tripla(s) deste conceito)")
+    if len(concepts) > MAX_CONCEPTS_IN_PROMPT:
+        lines.append(f"(mais {len(concepts) - MAX_CONCEPTS_IN_PROMPT} conceito(s) alterado(s) não listados aqui)")
+    return "\n".join(lines)
+
+
+def release_notes_markdown(notes, version, impact):
+    md = [f"**{notes['resumo']}**", "", f"_Impacto {impact}:_ {notes['justificativa_impacto']}", "", "**Mudanças**", ""]
+    md += [f"- **{m['conceito']}**: {m['descricao']}" for m in notes["mudancas"]] or ["- (sem mudanças listadas)"]
+    md += ["", "**Orientações para quem consome a ontologia**", "", notes["orientacoes_consumidores"]]
+    if notes["riscos"]:
+        md += ["", "**Pontos de atenção**", ""] + [f"- {r}" for r in notes["riscos"]]
+    return "\n".join(md)
+
+
+def generate_release_notes(config, ontology, proposal, diff, current_version, new_version, client=None):
+    if not is_configured(config) and client is None:
+        raise AgentNotConfigured("Agente LLM desativado: defina ANTHROPIC_API_KEY no .env.")
+    prompt = (
+        f"Ontologia: {ontology['name']} <{ontology['iri']}>\n"
+        f"Versão atual: {current_version} → nova versão: {new_version} (impacto {diff['impact']})\n"
+        "Regras de impacto: major = remoção/renomeação, mudança de domínio/imagem ou nova restrição em entidade "
+        "existente; minor = adições compatíveis; patch = só rótulos, comentários e metadados.\n\n"
+        f"Proposta #{proposal['id']}: {proposal['title']}\n"
+        f"Descrição: {proposal['description']}\nJustificativa: {proposal['justification']}\n\n"
+        f"Diff aprovado (triplas em N3):\n{_diff_for_prompt(diff)}"
+    )
+    client = client or anthropic.Anthropic(api_key=config["ANTHROPIC_API_KEY"])
+    try:
+        response = client.beta.messages.create(
+            model=config.get("LLM_MODEL", "claude-opus-5-5"),
+            max_tokens=16000,
+            betas=["server-side-fallback-2026-07-01"],
+            fallbacks="default",
+            output_config={
+                "effort": config.get("LLM_EFFORT", "high"),
+                "format": {"type": "json_schema", "schema": RELEASE_NOTES_SCHEMA},
+            },
+            system=RELEASE_SYSTEM_PROMPT,
+            messages=[{"role": "user", "content": prompt}],
+        )
+    except anthropic.AuthenticationError as exc:
+        raise AgentError("Chave da API Anthropic inválida.") from exc
+    except anthropic.RateLimitError as exc:
+        raise AgentError("Limite de requisições da API atingido; tente novamente em instantes.") from exc
+    except anthropic.APIStatusError as exc:
+        raise AgentError(f"Erro da API Anthropic ({exc.status_code}): {exc.message}") from exc
+    except anthropic.APIConnectionError as exc:
+        raise AgentError("Não foi possível conectar à API Anthropic.") from exc
+
+    if response.stop_reason == "refusal":
+        raise AgentError("O modelo recusou gerar as notas de versão.")
+    if response.stop_reason == "max_tokens":
+        raise AgentError("A resposta do modelo foi truncada.")
+    raw = next((b.text for b in response.content if b.type == "text"), "")
+    try:
+        notes = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise AgentError("Resposta do modelo não é um JSON válido.") from exc
+    usage = getattr(response, "usage", None)
+    return {
+        "notes": notes,
+        "markdown": release_notes_markdown(notes, new_version, diff["impact"]),
+        "model": getattr(response, "model", config.get("LLM_MODEL")),
+        "usage": {"input_tokens": getattr(usage, "input_tokens", None),
+                  "output_tokens": getattr(usage, "output_tokens", None)},
+    }

@@ -2,7 +2,7 @@
 
 **Usado em:** SOP-03.
 
-1. A verificação roda ao **Submeter à verificação** (Engenheiro) e a cada **correção salva** pelo Especialista.
+1. A verificação roda ao **Submeter à verificação** (Especialista), a cada **correção salva** pelo Engenheiro durante a validação e na preparação da publicação pelo agente (reverificação).
 2. Tecnicamente: o backend grava a cópia de trabalho num arquivo temporário e executa `python -m services.reasoner_worker` num processo separado, com o HermiT (via owlready2 + Java).
    - `owl:imports` são removidos antes, para não buscar ontologias na rede.
    - Tempo máximo: `REASONER_TIMEOUT` (padrão 120 s). Memória do Java: `REASONER_JAVA_MEMORY` (padrão 768 MB).

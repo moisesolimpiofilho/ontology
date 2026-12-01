@@ -29,6 +29,9 @@ class Config:
     LLM_MAX_INPUT_CHARS = int(os.getenv("LLM_MAX_INPUT_CHARS", "60000"))
     LLM_SIMILARITY_THRESHOLD = float(os.getenv("LLM_SIMILARITY_THRESHOLD", "0.82"))
 
+    # Mensageria (Redis Streams): barramento de eventos consumido pelos agentes LLM
+    REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379/0")
+
     # Bancos de Dados
     NEO4J_URI = os.getenv("NEO4J_URI", "bolt://neo4j:7687")
     NEO4J_USER = os.getenv("NEO4J_USER", "neo4j")

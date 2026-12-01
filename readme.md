@@ -2,7 +2,7 @@
 
 Editor e visualizador 3D de ontologias OWL/RDF com uma **camada de governança** (modelo PocGov): papéis e permissões, solicitações de alteração (issues), verificação automática com raciocinador OWL DL e metadados FAIR, validação humana, publicação com versionamento semântico em Git, Version Log com consultas temporais (CDL) e um Agente LLM de Ontology Learning.
 
-Sobe com **Docker Compose**: aplicação Flask + Neo4j + PostgreSQL + MongoDB.
+Sobe com **Docker Compose**: aplicação Flask + serviço de agentes LLM + Neo4j + PostgreSQL + MongoDB + Redis (mensageria).
 
 ## 📋 Pré-requisitos
 *   [Docker](https://docs.docker.com/get-docker/) com o plugin [Docker Compose](https://docs.docker.com/compose/install/) (no Ubuntu/WSL: `sudo apt install docker-compose-v2`).
@@ -28,10 +28,10 @@ Sobe com **Docker Compose**: aplicação Flask + Neo4j + PostgreSQL + MongoDB.
 
 | Papel | Pode |
 |---|---|
-| Engenheiro de Conhecimento | Cadastrar ontologias, analisar solicitações, editar a cópia de trabalho, submeter à verificação, publicar versões, disparar o Agente LLM. |
-| Especialista de Domínio | Validar, aprovar, rejeitar, solicitar ajustes e corrigir triplas durante a validação. |
+| Especialista de Domínio | **Faz os ajustes**: assume a solicitação, edita a cópia de trabalho e submete à verificação. |
+| Engenheiro de Conhecimento | **Aprova**: valida, aprova, rejeita, solicita ajustes e corrige triplas durante a validação; publica o pacote preparado pelo agente; cadastra ontologias e dispara a ingestão do Agente LLM. |
 | Stakeholder | Consultar ontologias e versões, registrar solicitações, comentar. |
-| Agente LLM (automático) | Gerar candidatos e abrir solicitações; nunca aprova nem publica. |
+| Agentes LLM (automáticos) | **agente-publicacao**: reage à aprovação e prepara a publicação. **agente-ontology-learning**: gera candidatos e abre solicitações. Nunca aprovam nem publicam. |
 
 No primeiro boot (banco sem usuários) são criadas três contas de demonstração: `engenheiro`, `especialista` e `stakeholder`, todas com a senha definida em `SEED_PASSWORD` (veja `.env.example`). O autocadastro na tela de login cria contas de **Stakeholder**. Para criar contas com outros papéis:
 
@@ -42,10 +42,13 @@ docker exec -it flask_app flask --app app create-user maria especialista --name 
 ## 🏛️ Fluxo de governança
 
 1. **Solicitação** (qualquer papel): fica *Pendente*.
-2. **Análise** (Engenheiro): *Em análise*; a versão oficial vira a base e a cópia de trabalho fica no branch Git `proposta/<id>`. O Engenheiro abre a cópia no editor 3D, edita e salva (cada salvamento é um commit).
+2. **Ajustes** (Especialista de Domínio): *Em análise*; a versão oficial vira a base e a cópia de trabalho fica no branch Git `proposta/<id>`. O Especialista abre a cópia no editor 3D, ajusta e salva (cada salvamento é um commit).
 3. **Verificação automática** ao submeter: raciocinador **HermiT** (OWL 2 DL, cobre SHOIN(D)), metadados **FAIR** (`rdfs:label`, `rdfs:comment`, `dcterms:source`, `dcterms:creator`) nos elementos novos/alterados e **diff semântico** com o impacto (major/minor/patch). Resultado: *Em validação* ou *Inconsistente*.
-4. **Validação** (Especialista): revisa no editor com o diff destacado e aprova, rejeita (com justificativa) ou solicita ajustes. Quem pediu ou construiu a alteração não aprova a própria proposta.
-5. **Publicação** (Engenheiro, só com status *Aprovada*): calcula a versão, preenche `owl:versionInfo`, `owl:versionIRI`, `owl:priorVersion` e `dcterms:license`, faz merge + tag `vX.Y.Z`, registra o Version Log (inclusive as inferências materializadas), gera a documentação e atualiza Mongo e Neo4j.
+4. **Aprovação** (Engenheiro de Conhecimento): revisa no editor com o diff destacado e aprova, rejeita (com justificativa) ou solicita ajustes. Quem pediu ou fez os ajustes não aprova a própria proposta.
+5. **Evento → agente LLM**: a aprovação emite `proposta.aprovada` na mensageria (Redis Streams). O **agente de publicação** consome o evento, reverifica com o raciocinador, calcula a versão e escreve as notas de versão com o Claude (sem chave de API, gera as notas a partir do diff).
+6. **Publicação** (Engenheiro): revisa/edita as notas do pacote e publica: preenche `owl:versionInfo`, `owl:versionIRI`, `owl:priorVersion` e `dcterms:license`, faz merge + tag `vX.Y.Z`, registra o Version Log (inclusive as inferências materializadas), gera a documentação e atualiza Mongo e Neo4j.
+
+A mensageria usa o padrão **outbox transacional**: o evento é gravado no Postgres na mesma transação da mudança e depois publicado no Redis; se o Redis estiver fora, ele é reenviado quando voltar. Acompanhe tudo em **🏛️ Governança → 📡 Eventos e agentes** ou com `docker logs -f agentes_llm`.
 
 Os procedimentos operacionais (SOP-01 a 04) e as instruções de trabalho (WIN-01 a 04) estão em [`web/docs/governanca/`](web/docs/governanca/) e na aba **Procedimentos** do painel.
 
@@ -57,7 +60,7 @@ Copie `.env.example` para `.env` para trocar os padrões de desenvolvimento (o `
 |---|---|
 | `SECRET_KEY` | Assina o cookie de sessão do login. |
 | `SEED_PASSWORD` | Senha das contas de demonstração criadas no primeiro boot. |
-| `ANTHROPIC_API_KEY` | Liga o Agente LLM (Claude). Vazia: o agente fica desativado e o resto funciona. |
+| `ANTHROPIC_API_KEY` | Liga os agentes LLM (Claude). Vazia: a ingestão (Ontology Learning) fica desativada e o agente de publicação gera as notas sem LLM; o resto funciona. |
 | `LLM_MODEL` / `LLM_EFFORT` | Modelo (padrão `claude-opus-5-5`) e esforço do agente. |
 | `REASONER_TIMEOUT` | Tempo máximo do HermiT por verificação (padrão 120 s). |
 | `NEO4J_PASSWORD`, `POSTGRES_PASSWORD`, `MONGO_PASSWORD` | Senhas dos bancos. |
@@ -79,8 +82,10 @@ Requisições que alteram estado exigem o cabeçalho `X-OntoCube: 1` (proteção
 | `POST /api/ontologies/<id>/cdl` | Consulta temporal CDL (`HISTORY`, `STATE ... AT`, `CHANGES ...`). |
 | `GET/POST /api/proposals`, `GET /api/proposals/<id>` | Solicitações. |
 | `POST /api/proposals/<id>/working-copy` | Salvar a cópia de trabalho (e opcionalmente submeter). |
-| `POST /api/proposals/<id>/actions/<ação>` | `iniciar_analise`, `submeter`, `aprovar`, `rejeitar`, `solicitar_ajustes`, `publicar`, `reabrir_base_atual`. |
-| `POST /api/agent/run` | Executa o Agente LLM e abre a solicitação com os candidatos. |
+| `POST /api/proposals/<id>/actions/<ação>` | `iniciar_analise`, `submeter`, `aprovar`, `rejeitar`, `solicitar_ajustes`, `reprocessar_preparacao`, `publicar` (aceita `release_notes` revisadas), `reabrir_base_atual`. |
+| `POST /api/agent/run` | Enfileira uma ingestão para o agente de Ontology Learning (responde 202 com o trabalho). |
+| `GET /api/agent/jobs/<id>` | Situação de um trabalho dos agentes. |
+| `GET /api/governance/events` | Mensageria: stream, agentes (consumer groups), eventos recentes e trabalhos. |
 
 ## 🧪 Testes
 
@@ -90,6 +95,9 @@ docker exec flask_app sh -c "pip install -q -r requirements-dev.txt && python -m
 
 # fluxo ponta a ponta contra a API em execução (cria dados de teste)
 docker exec flask_app python tests/e2e_governance.py
+
+# o serviço de agentes não tem hot reload: após mudar o código dele
+docker compose restart agentes
 ```
 
 ---

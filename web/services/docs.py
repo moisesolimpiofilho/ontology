@@ -35,7 +35,8 @@ def _entities(g, rdf_type):
 
 
 def generate_documentation(ontology, version, prior_version, impact, content, diff=None,
-                           proposal=None, publisher=None, approver=None, published_at=None):
+                           proposal=None, publisher=None, approver=None, published_at=None,
+                           release_notes=None, release_notes_origin=None, builder=None):
     g = parse_owl(content)
     lines = [
         f"# {ontology['name']} — versão {version}",
@@ -47,14 +48,21 @@ def generate_documentation(ontology, version, prior_version, impact, content, di
     ]
     if published_at:
         lines.append(f"- **Publicada em:** {published_at}")
-    if publisher:
-        lines.append(f"- **Publicada por:** {publisher}")
+    if builder:
+        lines.append(f"- **Ajustes feitos por:** {builder}")
     if approver:
         lines.append(f"- **Aprovada por:** {approver}")
+    if publisher:
+        lines.append(f"- **Publicada por:** {publisher}")
     if proposal:
         lines.append(f"- **Proposta de origem:** #{proposal['id']} — {_md(proposal['title'])}")
     if ontology.get("description"):
         lines += ["", ontology["description"]]
+    if release_notes:
+        lines += ["", "## Notas de versão", ""]
+        if release_notes_origin:
+            lines += [f"_{release_notes_origin}_", ""]
+        lines.append(release_notes)
 
     if diff and diff.get("concepts"):
         lines += ["", "## Alterações desta versão", "",

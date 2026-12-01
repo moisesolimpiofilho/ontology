@@ -3,7 +3,7 @@ import os
 from flask import Blueprint, Response, current_app, jsonify, request
 
 import extensions
-from services import auth, cdl, governance, llm_agent, workflow
+from services import auth, cdl, events, governance, llm_agent, workflow
 from services.auth import current_user, require_permission
 from services.governance import GovernanceError
 from services.llm_agent import AgentError, AgentNotConfigured
@@ -48,7 +48,31 @@ def meta():
         "permissions": {k: sorted(v) for k, v in auth.PERMISSIONS.items()},
         "licenses": {"CC-BY-4.0": "CC BY 4.0 (padrão)", "CC0-1.0": "CC0 1.0"},
         "agent_enabled": llm_agent.is_configured(current_app.config),
+        "builder_role": auth.BUILDER_ROLE,
+        "validator_role": auth.VALIDATOR_ROLE,
     })
+
+
+# ---------------------------------------------------------------------------
+# Mensageria (Redis Streams) e trabalhos dos agentes
+# ---------------------------------------------------------------------------
+@gov_bp.get("/governance/events")
+@require_permission("consultar_historico")
+def domain_events():
+    return jsonify({
+        "bus": events.bus_status(),
+        "events": events.recent_events(limit=min(request.args.get("limit", 100, type=int), 300),
+                                       aggregate=request.args.get("aggregate")),
+        "jobs": governance.list_jobs(),
+    })
+
+
+@gov_bp.get("/agent/jobs/<int:job_id>")
+@require_permission("consultar_historico")
+def agent_job(job_id):
+    job = governance.get_job(job_id)
+    job.get("input", {}).pop("text", None)  # o texto pode ser grande: não volta na consulta
+    return jsonify(job)
 
 
 @gov_bp.get("/governance/sops")
@@ -227,8 +251,10 @@ def proposal_action(pid, action):
         governance.decide(user, pid, action, d.get("reason"))
     elif action == "reabrir_base_atual":
         governance.reopen_on_current_base(user, pid)
+    elif action == "reprocessar_preparacao":
+        governance.reprocess_preparation(user, pid)
     elif action == "publicar":
-        result = governance.publish(user, pid)
+        result = governance.publish(user, pid, release_notes=d.get("release_notes"))
         return jsonify({**result, "proposal": _public_proposal(governance.proposal_detail(pid, user))})
     else:
         return jsonify({"error": "Ação desconhecida."}), 400
@@ -241,14 +267,17 @@ def proposal_action(pid, action):
 @gov_bp.post("/agent/run")
 @require_permission("executar_agente")
 def agent_run():
+    """Pede uma ingestão ao agente de Ontology Learning (assíncrono, via mensageria).
+
+    Responde 202 com o trabalho na fila; o painel acompanha em GET /api/agent/jobs/<id>.
+    """
     d = _json()
     try:
-        result = governance.run_agent(current_user(), d.get("ontology_id"), d.get("text"), d.get("source"),
-                                      max(1, min(int(d.get("max_candidates") or 20), 60)))
+        job = governance.request_ingestion(current_user(), d.get("ontology_id"), d.get("text"), d.get("source"),
+                                           max(1, min(int(d.get("max_candidates") or 20), 60)))
     except AgentNotConfigured as e:
         return jsonify({"error": str(e)}), 503
     except AgentError as e:
         return jsonify({"error": str(e)}), 502
-    if result.get("proposal"):
-        result["proposal"] = _public_proposal(result["proposal"])
-    return jsonify(result)
+    job.get("input", {}).pop("text", None)
+    return jsonify(job), 202

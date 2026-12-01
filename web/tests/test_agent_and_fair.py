@@ -165,3 +165,49 @@ def test_reasoner_detects_unsatisfiable_class():
     r = run_reasoner(UNSAT, timeout=120)
     assert r["status"] == "consistent"
     assert r["unsatisfiable"] == [A + "Monitor"]
+
+
+# ---------------------------------------------------------------------------
+# Agente de publicação: notas de versão (cliente simulado)
+# ---------------------------------------------------------------------------
+NOTES = {
+    "resumo": "Inclui a classe Professor.",
+    "justificativa_impacto": "Apenas adições compatíveis.",
+    "mudancas": [{"conceito": "Professor", "descricao": "Nova subclasse de Pessoa."}],
+    "orientacoes_consumidores": "Nenhuma ação necessária.",
+    "riscos": [],
+}
+
+
+def test_release_notes_from_approved_diff():
+    from services.semantics import semantic_diff
+    new = BASE_OWL.replace("</rdf:RDF>", '<owl:Class rdf:about="#Professor"><rdfs:subClassOf rdf:resource="#Pessoa"/></owl:Class></rdf:RDF>')
+    diff = semantic_diff(BASE_OWL, new)
+    client = FakeClient(NOTES)
+    proposal = {"id": 7, "title": "Incluir Professor", "description": "d", "justification": "j"}
+    out = llm_agent.generate_release_notes(CONFIG, ONTO, proposal, diff, "1.0.0", "1.1.0", client=client)
+    assert out["notes"]["resumo"] == NOTES["resumo"]
+    assert "**Professor**" in out["markdown"] and "Nenhuma ação necessária." in out["markdown"]
+    call = client.calls[0]
+    assert call["output_config"]["format"]["schema"] == llm_agent.RELEASE_NOTES_SCHEMA
+    assert "1.0.0 → nova versão: 1.1.0" in call["messages"][0]["content"]
+    assert "Professor" in call["messages"][0]["content"]  # o diff vai no prompt
+
+
+def test_release_notes_refusal_is_error():
+    with pytest.raises(llm_agent.AgentError):
+        llm_agent.generate_release_notes(CONFIG, ONTO, {"id": 1, "title": "t", "description": "d", "justification": "j"},
+                                         {"impact": "patch", "concepts": []}, "1.0.0", "1.0.1",
+                                         client=FakeClient(NOTES, "refusal"))
+
+
+def test_release_notes_schema_is_closed():
+    def walk(node):
+        if node.get("type") == "object":
+            assert node["additionalProperties"] is False
+            assert set(node["required"]) == set(node["properties"])
+            for child in node["properties"].values():
+                walk(child)
+        if node.get("type") == "array":
+            walk(node["items"])
+    walk(llm_agent.RELEASE_NOTES_SCHEMA)

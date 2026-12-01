@@ -15,22 +15,28 @@ ROLES = {
 HUMAN_ROLES = ("engenheiro", "especialista", "stakeholder")
 ALL_ROLES = frozenset(ROLES)
 
+# Divisão de responsabilidades (orientação do prof. Frank): o Especialista de Domínio faz os
+# ajustes na ontologia e o Engenheiro de Conhecimento aprova. A aprovação vira um evento na
+# mensageria, percebido pelo agente LLM de publicação.
+BUILDER_ROLE = "especialista"     # constrói/ajusta a cópia de trabalho
+VALIDATOR_ROLE = "engenheiro"     # valida, aprova e publica
+
 # Matriz de permissões. Cada ação -> papéis que podem executá-la.
 PERMISSIONS = {
     "consultar_ontologia": ALL_ROLES,
-    "consultar_historico": ALL_ROLES,                       # Version Log, versões, CDL
+    "consultar_historico": ALL_ROLES,                       # Version Log, versões, CDL, eventos
     "solicitar_alteracao": ALL_ROLES,                       # abrir issue
     "comentar": frozenset({"engenheiro", "especialista", "stakeholder"}),
     "gerar_candidatos": frozenset({"agente"}),
     # O Agente gera os candidatos; quem dispara a ingestão do corpus é o Engenheiro.
     "executar_agente": frozenset({"engenheiro"}),
     "cadastrar_ontologia": frozenset({"engenheiro"}),
-    "analisar_proposta": frozenset({"engenheiro"}),         # assumir a solicitação (Em análise)
-    "editar_ontologia": frozenset({"engenheiro"}),          # criar/alterar classes, relações e triplas
+    "analisar_proposta": frozenset({BUILDER_ROLE}),         # assumir a solicitação (Em análise)
+    "editar_ontologia": frozenset({BUILDER_ROLE}),          # criar/alterar classes, relações e triplas
     "corrigir_triplas": frozenset({"engenheiro", "especialista"}),
-    "submeter_verificacao": frozenset({"engenheiro"}),
-    "validar_alteracao": frozenset({"especialista"}),       # aprovar, rejeitar, solicitar ajustes
-    "publicar_versao": frozenset({"engenheiro"}),
+    "submeter_verificacao": frozenset({BUILDER_ROLE}),
+    "validar_alteracao": frozenset({VALIDATOR_ROLE}),       # aprovar, rejeitar, solicitar ajustes
+    "publicar_versao": frozenset({VALIDATOR_ROLE}),         # publica o pacote preparado pelo agente
 }
 
 AGENT_USERNAME = "agente-llm"
@@ -108,17 +114,34 @@ def seed_users(seed_password):
 def login_user(user):
     session.clear()
     session["uid"] = user["id"]
+    session["sv"] = user["session_version"]  # versão da sessão vigente no momento do login
     session.permanent = True
 
 
 def logout_user():
+    """Encerra a sessão também no servidor.
+
+    A sessão do Flask fica inteira no cookie assinado: apagar o cookie do navegador não impede
+    que uma cópia antiga continue valendo. Incrementar a versão invalida todas as cópias (e as
+    sessões do mesmo usuário em outros navegadores).
+    """
+    uid = session.get("uid")
+    if uid and session.get("sv") is not None:
+        db.execute("UPDATE users SET session_version = session_version + 1 "
+                   "WHERE id = %s AND session_version = %s", (uid, session["sv"]))
     session.clear()
+    g.pop("current_user", None)
 
 
 def current_user():
     if "current_user" not in g:
         uid = session.get("uid")
-        g.current_user = get_user(uid) if uid else None
+        user = get_user(uid) if uid else None
+        if user and user["session_version"] != session.get("sv"):
+            # cookie de uma sessão já encerrada (logout) ou anterior a esta proteção
+            session.clear()
+            user = None
+        g.current_user = user
     return g.current_user
 
 

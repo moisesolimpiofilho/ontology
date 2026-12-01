@@ -10,6 +10,10 @@ CREATE TABLE IF NOT EXISTS users (
     created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Versão da sessão: o cookie guarda a versão vigente no login; o logout incrementa a versão,
+-- invalidando no servidor qualquer cópia antiga do cookie (a sessão do Flask fica no próprio cookie).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS session_version INTEGER NOT NULL DEFAULT 0;
+
 -- Cadastro e identificação de ontologias (seção 4.1)
 CREATE TABLE IF NOT EXISTS ontologies (
     id              SERIAL PRIMARY KEY,
@@ -93,6 +97,38 @@ CREATE TABLE IF NOT EXISTS proposal_events (
     to_status   TEXT,
     note        TEXT,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Pacote de publicação preparado pelo agente LLM após a aprovação (evento proposta.aprovada)
+ALTER TABLE proposals ADD COLUMN IF NOT EXISTS publication_package JSONB;
+
+-- Outbox transacional: todo evento de domínio é gravado na mesma transação da mudança de estado
+-- e depois publicado no Redis Stream (mensageria). Se o Redis estiver fora, o relay reenvia.
+CREATE TABLE IF NOT EXISTS domain_events (
+    id           BIGSERIAL PRIMARY KEY,
+    type         TEXT NOT NULL,
+    aggregate    TEXT NOT NULL,          -- ex.: proposta:12, ontologia:3, job:7
+    payload      JSONB NOT NULL DEFAULT '{}',
+    actor_id     INTEGER REFERENCES users(id),
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    published_at TIMESTAMPTZ,
+    stream_id    TEXT
+);
+CREATE INDEX IF NOT EXISTS domain_events_unpublished_idx ON domain_events (id) WHERE published_at IS NULL;
+
+-- Trabalhos executados pelos agentes LLM a partir dos eventos
+CREATE TABLE IF NOT EXISTS agent_jobs (
+    id           SERIAL PRIMARY KEY,
+    kind         TEXT NOT NULL CHECK (kind IN ('ontology_learning', 'preparar_publicacao')),
+    status       TEXT NOT NULL DEFAULT 'na_fila' CHECK (status IN ('na_fila', 'processando', 'concluido', 'erro')),
+    ontology_id  INTEGER REFERENCES ontologies(id),
+    proposal_id  INTEGER REFERENCES proposals(id),
+    requested_by INTEGER REFERENCES users(id),
+    input        JSONB NOT NULL DEFAULT '{}',
+    result       JSONB,
+    error        TEXT,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 -- Version Log por conceito (seção 6), incluindo inferências materializadas

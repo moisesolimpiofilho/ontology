@@ -23,4 +23,4 @@ docker exec -it flask_app git -C /data/repos/<slug> show v1.1.0:ontology.owl
 
 ## Documentação gerada
 
-A cada publicação é gerado `docs/X.Y.Z.md` com: IRI, versão e versão anterior, tipo de mudança, licença, responsáveis (Engenheiro, Especialista, publicador), tabela de alterações por conceito e o catálogo de classes, relações, atributos e indivíduos com o estado FAIR de cada um. A mesma documentação aparece em **Ontologias → Versões → Documentação**.
+A cada publicação é gerado `docs/X.Y.Z.md` com: IRI, versão e versão anterior, tipo de mudança, licença, responsáveis (quem fez os ajustes, quem aprovou e quem publicou), notas de versão preparadas pelo agente LLM e revisadas por humano, tabela de alterações por conceito e o catálogo de classes, relações, atributos e indivíduos com o estado FAIR de cada um. A mesma documentação aparece em **Ontologias → Versões → Documentação**.

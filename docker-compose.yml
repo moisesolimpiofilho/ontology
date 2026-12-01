@@ -57,24 +57,39 @@ services:
       retries: 12
       start_period: 10s
 
+  # --- Mensageria: Redis Streams (barramento de eventos da governança) ---
+  redis:
+    image: redis:7
+    container_name: redis_ontocube
+    command: ["redis-server", "--appendonly", "yes"]  # persiste o stream em disco
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
   flask_app:
     build: .
     container_name: flask_app
     restart: unless-stopped
     ports:
       - "127.0.0.1:5000:5000"
-    environment:
+    environment: &app_env
       - FLASK_DEBUG=${FLASK_DEBUG:-1}  # 1 = hot reload em desenvolvimento
       - MAX_UPLOAD_MB=${MAX_UPLOAD_MB:-10}
       - SECRET_KEY=${SECRET_KEY:-dev-secret-key-mude-em-producao}
       # Senha das contas de demonstração criadas no primeiro boot (engenheiro, especialista, stakeholder)
       - SEED_PASSWORD=${SEED_PASSWORD:-ontocube123}
       - REPOS_DIR=/data/repos
-      # Agente LLM (Claude). Sem chave, o agente fica desativado e o resto funciona normalmente.
+      # Agentes LLM (Claude). Sem chave: Ontology Learning desativado e o agente de publicação
+      # prepara o pacote sem as notas de versão geradas por LLM.
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       - LLM_MODEL=${LLM_MODEL:-claude-opus-5-5}
       - LLM_EFFORT=${LLM_EFFORT:-high}
       - REASONER_TIMEOUT=${REASONER_TIMEOUT:-120}
+      - REDIS_URL=redis://redis:6379/0
       - NEO4J_URI=bolt://neo4j:7687
       - NEO4J_USER=neo4j
       - NEO4J_PASSWORD=${NEO4J_PASSWORD:-senha_forte_neo4j}
@@ -84,13 +99,35 @@ services:
     volumes:
       - ./web:/app  # código montado: alterações no host recarregam o Flask
       - ontology_repos:/data/repos  # repositórios Git das ontologias governadas
-    # Só sobe o Flask quando os bancos estiverem prontos (o app cria a tabela do Postgres no boot)
+    # Só sobe o Flask quando os bancos estiverem prontos (o app cria as tabelas do Postgres no boot)
     depends_on:
       neo4j:
         condition: service_healthy
       postgres:
         condition: service_healthy
       mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # --- Agentes LLM: consomem os eventos do Redis Stream ---
+  #   agente-publicacao        -> proposta.aprovada: prepara o pacote de publicação
+  #   agente-ontology-learning -> agente.ingestao_solicitada: gera candidatos e abre a proposta
+  # Sem hot reload: após alterar o código dos agentes, rode `docker compose restart agentes`.
+  agentes:
+    build: .
+    container_name: agentes_llm
+    restart: unless-stopped
+    command: ["python", "-m", "services.agent_worker"]
+    environment: *app_env
+    volumes:
+      - ./web:/app
+    depends_on:
+      flask_app:
+        condition: service_started
+      redis:
+        condition: service_healthy
+      postgres:
         condition: service_healthy
 
 # Define os volumes para persistência dos dados (evita perder dados ao parar containers)
@@ -100,3 +137,4 @@ volumes:
   postgres_data:
   mongo_data:
   ontology_repos:
+  redis_data:

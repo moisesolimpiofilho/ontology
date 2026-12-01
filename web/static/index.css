@@ -1445,3 +1445,9 @@ ul.gov-hint {
         display: none;
     }
 }
+
+
+/* Pacote de publicação preparado pelo agente LLM */
+.pkg-ok { border-color: rgba(52, 211, 153, 0.45); }
+.pkg-wait { border-color: rgba(56, 189, 248, 0.45); }
+.pkg-bad { border-color: rgba(251, 113, 133, 0.45); }

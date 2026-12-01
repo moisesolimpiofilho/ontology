@@ -25,6 +25,9 @@
         aguardando_ajustes: "st-warn", aprovada: "st-ok", rejeitada: "st-rej", publicada: "st-pub"
     };
     const EDIT_STATUSES = ["em_analise", "inconsistente", "aguardando_ajustes"];
+    // Divisão de papéis vinda do servidor: quem ajusta (Especialista) e quem aprova/publica (Engenheiro)
+    const builderRole = () => (OntoGov.meta && OntoGov.meta.builder_role) || "especialista";
+    const validatorRole = () => (OntoGov.meta && OntoGov.meta.validator_role) || "engenheiro";
 
     // ------------------------------------------------------------------
     // API
@@ -237,10 +240,10 @@
         } else {
             const buttons = [];
             if (ctx.canSave) {
-                buttons.push(`<button class="btn btn-sm btn-primary" data-ctx="save">💾 ${ctx.role === "especialista" ? "Salvar correção" : "Salvar rascunho"}</button>`);
-                if (ctx.role === "engenheiro") buttons.push(`<button class="btn btn-sm btn-emerald" data-ctx="submit">🛡️ Salvar e submeter</button>`);
+                buttons.push(`<button class="btn btn-sm btn-primary" data-ctx="save">💾 ${ctx.role === validatorRole() ? "Salvar correção" : "Salvar rascunho"}</button>`);
+                if (ctx.role === builderRole()) buttons.push(`<button class="btn btn-sm btn-emerald" data-ctx="submit">🛡️ Salvar e submeter</button>`);
             }
-            if (ctx.candidates && ctx.candidates.length && ctx.canSave && ctx.role === "engenheiro") {
+            if (ctx.candidates && ctx.candidates.length && ctx.canSave && ctx.role === builderRole()) {
                 buttons.push(`<button class="btn btn-sm btn-amber" data-ctx="candidates">🤖 Aplicar candidatos (${ctx.candidates.length})</button>`);
             }
             buttons.push(`<button class="btn btn-sm" data-ctx="open">📄 Proposta</button>`);
@@ -359,7 +362,7 @@
                 showToast("Verificação reprovou a proposta: veja os problemas no relatório.");
                 openGov("solicitacoes", { proposalId: p.id });
             } else if (p.status === "em_validacao") {
-                showToast(submit || ctx.role === "especialista"
+                showToast(submit || ctx.role === validatorRole()
                     ? "Consistente e com metadados FAIR: proposta em validação."
                     : "Cópia salva.");
                 if (submit) openGov("solicitacoes", { proposalId: p.id });
@@ -493,6 +496,7 @@
                 historico: renderHistoryTab,
                 agente: renderAgentTab,
                 procedimentos: renderSopTab,
+                eventos: renderEventsTab,
                 papeis: renderRolesTab
             };
             await renderers[state.tab](body);
@@ -808,14 +812,14 @@
         const btn = (key, label, cls = "") => (a[key] && a[key].allowed ? `<button class="btn btn-sm ${cls}" data-act="${key}">${label}</button>` : "");
         const editable = a.salvar_copia && a.salvar_copia.allowed;
         const canOpen = p.base_version && p.status !== "pendente";
-        const reopen = p.base_outdated && user.role === "engenheiro" && p.assignee_id === user.id && !["publicada", "rejeitada"].includes(p.status);
+        const reopen = p.base_outdated && user.role === builderRole() && p.assignee_id === user.id && !["publicada", "rejeitada"].includes(p.status);
 
         body.innerHTML = `
           <div class="gov-toolbar"><button class="btn btn-sm" id="govBack">← Solicitações</button>
             <strong>#${p.id} — ${esc(p.title)}</strong> ${statusChip(p.status)}
             <span class="badge-pill">${p.origin === "automatica" ? "🤖 origem automática" : "👤 origem humana"}</span></div>
           ${p.base_outdated ? `<div class="gov-warn">⚠️ A versão base (${esc(p.base_version)}) ficou desatualizada: a oficial agora é ${esc(p.ontology_version)}.
-             ${reopen ? "Use “Reabrir sobre a versão atual”." : "O Engenheiro responsável precisa reabrir a proposta sobre a versão atual."}</div>` : ""}
+             ${reopen ? "Use “Reabrir sobre a versão atual”." : `O ${esc(OntoGov.meta.roles[builderRole()])} responsável precisa reabrir a proposta sobre a versão atual.`}</div>` : ""}
           <div class="gov-actions">
             ${btn("iniciar_analise", "▶ Iniciar análise", "btn-primary")}
             ${canOpen ? `<button class="btn btn-sm ${editable ? "btn-primary" : ""}" data-act="open">${editable ? "✏️ Abrir cópia de trabalho no editor" : "🔍 Revisar no editor (diff)"}</button>` : ""}
@@ -823,17 +827,19 @@
             ${btn("aprovar", "✅ Aprovar", "btn-emerald")}
             ${btn("solicitar_ajustes", "↩ Solicitar ajustes", "btn-amber")}
             ${btn("rejeitar", "⛔ Rejeitar", "btn-rose")}
+            ${btn("reprocessar_preparacao", "🔄 Pedir nova preparação ao agente", "btn-amber")}
             ${btn("publicar", "🚀 Publicar nova versão", "btn-emerald")}
             ${reopen ? `<button class="btn btn-sm btn-amber" data-act="reabrir_base_atual">♻ Reabrir sobre a versão atual</button>` : ""}
           </div>
           ${blockedReasons(a, p.status)}
+          ${packageHtml(p, a)}
           <div class="gov-two">
             <div class="gov-card">
               <dl class="gov-dl">
                 <dt>Ontologia</dt><dd>${esc(p.ontology_name)} (oficial v${esc(p.ontology_version)})</dd>
                 <dt>Versão base</dt><dd>${esc(p.base_version || "— (definida ao iniciar a análise)")}</dd>
                 <dt>Solicitante</dt><dd>${esc(p.requester_name)} · ${fmtDate(p.created_at)}</dd>
-                <dt>Responsável</dt><dd>${esc(p.assignee_name || "—")}</dd>
+                <dt>Ajustes por</dt><dd>${esc(p.assignee_name || "—")}</dd>
                 <dt>Branch Git</dt><dd class="mono">${esc(p.branch || "—")} ${p.working_commit ? `@ ${esc(p.working_commit.slice(0, 8))}` : ""}</dd>
                 <dt>Elementos afetados</dt><dd>${(p.affected_elements || []).map((x) => `<code>${esc(x)}</code>`).join(" ") || "—"}</dd>
                 <dt>Fonte</dt><dd>${esc(p.source || "—")}</dd>
@@ -876,6 +882,48 @@
             };
         }
         body.querySelectorAll("[data-act]").forEach((b) => (b.onclick = () => runAction(p, b.dataset.act, b)));
+
+        // Enquanto o agente prepara a publicação (evento na fila), atualiza o detalhe sozinho
+        if ((p.publication_package || {}).status === "preparando") {
+            setTimeout(() => {
+                const stillHere = $("govModal").classList.contains("open") && state.view && state.view.proposalId === p.id;
+                if (stillHere) renderGov();
+            }, 2500);
+        }
+    }
+
+    // Pacote de publicação preparado pelo agente LLM (consumidor do evento proposta.aprovada)
+    function packageHtml(p, a) {
+        const pkg = p.publication_package;
+        if (!pkg || !["aprovada", "publicada"].includes(p.status)) return "";
+        const head = `<div class="gov-card-head"><strong>📦 Pacote de publicação — agente LLM</strong>
+            <span class="gov-muted">evento proposta.aprovada → mensageria → agente-publicacao</span></div>`;
+        if (pkg.status === "preparando") {
+            return `<div class="gov-card pkg pkg-wait">${head}
+              <div>⏳ O agente está preparando a publicação (reverificação, versão e notas). Esta tela atualiza sozinha.</div></div>`;
+        }
+        if (pkg.status === "erro" || pkg.status === "bloqueada") {
+            return `<div class="gov-card pkg pkg-bad">${head}
+              <div>${pkg.status === "bloqueada" ? "⛔ Preparação bloqueada" : "❌ Falha na preparação"}: ${esc(pkg.message || "")}</div></div>`;
+        }
+        const published = p.status === "publicada";
+        const canPublish = a.publicar && a.publicar.allowed;
+        const notesMd = published ? (pkg.published_release_notes_md || pkg.release_notes_md) : pkg.release_notes_md;
+        const rs = pkg.reasoner || {};
+        return `<div class="gov-card pkg pkg-ok">${head}
+          <dl class="gov-dl">
+            <dt>Nova versão</dt><dd><strong>${esc(pkg.proposed_version)}</strong> (atual ${esc(pkg.current_version)}) ·
+              <span class="impact impact-${esc(pkg.impact)}">${esc(pkg.impact)}</span></dd>
+            <dt>Reverificação</dt><dd>${esc(rs.status)} — ${esc(rs.message || "")} ${rs.duration_s ? `(${rs.duration_s}s)` : ""}</dd>
+            <dt>Notas</dt><dd>${pkg.model ? `geradas por <code>${esc(pkg.model)}</code>` : esc(pkg.llm_note || "geradas sem LLM")}
+              ${published && pkg.notes_edited_by_human ? " · editadas por humano antes de publicar" : ""}</dd>
+            <dt>Preparado em</dt><dd>${fmtDate(pkg.prepared_at)}</dd>
+          </dl>
+          ${canPublish
+              ? `<label class="gov-label" for="pkgNotes">Notas de versão (revise ou edite antes de publicar)</label>
+                 <textarea class="textarea mono" id="pkgNotes" rows="10">${esc(notesMd || "")}</textarea>`
+              : renderMarkdown(notesMd || "_Sem notas._")}
+        </div>`;
     }
 
     function blockedReasons(actions, status) {
@@ -910,12 +958,14 @@
             if (action === "publicar") {
                 const ok = await govPrompt({
                     title: `Publicar a proposta #${p.id}`, input: false, okLabel: "Publicar",
-                    text: `Será gerada uma nova versão de ${p.ontology_name} (impacto ${p.impact || "?"}), com tag Git, documentação e registro no Version Log.`
+                    text: `Será publicada a versão ${(p.publication_package || {}).proposed_version || "?"} de ${p.ontology_name} (impacto ${p.impact || "?"}), com as notas revisadas, tag Git, documentação e registro no Version Log.`
                 });
                 if (!ok) return;
+                payload = { release_notes: $("pkgNotes") ? $("pkgNotes").value : "" };
             }
             button.disabled = true;
             if (action === "submeter") showToast("Executando raciocinador e checagem FAIR…");
+            if (action === "aprovar") showToast("Aprovada: evento enviado à mensageria; o agente LLM vai preparar a publicação.");
             const res = await api("POST", `/api/proposals/${p.id}/actions/${action}`, payload || {});
             if (action === "publicar") showToast(`Publicada a versão ${res.version} (${res.impact}) — tag ${res.tag}.`);
             else showToast(`Proposta #${p.id}: ${(OntoGov.meta.statuses[(res.status || (res.proposal || {}).status)] || "atualizada")}.`);
@@ -933,12 +983,12 @@
     // ---------- Aba: Validação ----------
     async function renderValidationTab(body) {
         if (state.view && state.view.proposalId) return renderProposalDetail(body, state.view.proposalId);
-        const isSpecialist = OntoGov.auth.user.role === "especialista";
+        const isValidator = OntoGov.auth.user.role === validatorRole();
         return renderProposalList(body, {
             status: "em_validacao",
-            intro: `<p class="gov-hint">${isSpecialist
-                ? "Propostas consistentes aguardando sua validação. Abra uma proposta para ver o relatório do raciocinador, o diff e decidir (aprovar, rejeitar ou solicitar ajustes)."
-                : "Propostas consistentes aguardando o Especialista de Domínio. Stakeholders podem contribuir comentando."}</p>`
+            intro: `<p class="gov-hint">${isValidator
+                ? "Propostas consistentes aguardando sua validação. Abra uma proposta para ver o relatório do raciocinador, o diff e decidir (aprovar, rejeitar ou solicitar ajustes). Ao aprovar, o evento vai para a mensageria e o agente LLM prepara a publicação."
+                : `Propostas consistentes aguardando o ${esc(OntoGov.meta.roles[validatorRole()])}. Stakeholders podem contribuir comentando.`}</p>`
         });
     }
 
@@ -1029,26 +1079,40 @@
         $("agRun").onclick = async () => {
             const btn = $("agRun");
             btn.disabled = true;
-            btn.textContent = "Gerando candidatos…";
+            btn.textContent = "Enviando para a fila…";
             const out = $("agResult");
             try {
-                const res = await api("POST", "/api/agent/run", {
+                // Assíncrono: o pedido vira o evento agente.ingestao_solicitada na mensageria;
+                // o agente de Ontology Learning o consome e abre a proposta.
+                let job = await api("POST", "/api/agent/run", {
                     ontology_id: +$("agOnto").value, source: $("agSource").value, text: $("agText").value,
                     max_candidates: +$("agMax").value || 15
                 });
+                const labels = { na_fila: "📨 Na fila da mensageria", processando: "🤖 Agente processando (Claude)…" };
+                while (job.status === "na_fila" || job.status === "processando") {
+                    out.innerHTML = `<div class="report">${labels[job.status]} — trabalho #${job.id}</div>`;
+                    btn.textContent = labels[job.status];
+                    await new Promise((r) => setTimeout(r, 2000));
+                    if (!$("agResult")) return; // usuário trocou de aba
+                    job = await api("GET", `/api/agent/jobs/${job.id}`);
+                }
+                if (job.status === "erro") throw new Error(job.error || "Falha no agente.");
+                const res = job.result || {};
                 out.innerHTML = `
-                  ${res.proposal ? `<div class="report report-ok">Solicitação <a href="#" data-prop="${res.proposal.id}">#${res.proposal.id}</a> aberta automaticamente
-                    com ${res.candidates.length} candidato(s). Modelo: ${esc(res.model)}.</div>`
+                  ${res.proposal_id ? `<div class="report report-ok">Solicitação <a href="#" data-prop="${res.proposal_id}">#${res.proposal_id}</a> aberta automaticamente
+                    pelo agente com ${res.candidates.length} candidato(s). Modelo: ${esc(res.model)}.</div>`
                     : `<div class="gov-warn">Nenhum candidato novo depois da filtragem.</div>`}
                   ${candidatesHtml(res.candidates)}
-                  ${res.filtered_out.length ? `<details class="gov-details"><summary>Descartados pela filtragem vetorial (${res.filtered_out.length})</summary>
+                  ${(res.filtered_out || []).length ? `<details class="gov-details"><summary>Descartados pela filtragem vetorial (${res.filtered_out.length})</summary>
                     <ul>${res.filtered_out.map((c) => `<li><code>${esc(c.name)}</code> — ${esc(c.reason)} (similaridade ${esc(c.similarity)})</li>`).join("")}</ul></details>` : ""}`;
                 out.querySelectorAll("[data-prop]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); openGov("solicitacoes", { proposalId: +a.dataset.prop }); }));
             } catch (e) {
                 out.innerHTML = `<div class="gov-error">${esc(e.message)}</div>`;
             } finally {
-                btn.disabled = false;
-                btn.textContent = "🤖 Executar agente";
+                if ($("agRun")) {
+                    btn.disabled = false;
+                    btn.textContent = "🤖 Executar agente";
+                }
             }
         };
     }
@@ -1069,6 +1133,56 @@
         }
     }
 
+    // ---------- Aba: Eventos e agentes (mensageria) ----------
+    const JOB_KIND = { ontology_learning: "Ontology Learning", preparar_publicacao: "Preparar publicação" };
+    const JOB_STATUS = { na_fila: "📨 na fila", processando: "🤖 processando", concluido: "✅ concluído", erro: "❌ erro" };
+
+    async function renderEventsTab(body) {
+        const data = await api("GET", "/api/governance/events?limit=120");
+        const bus = data.bus;
+        body.innerHTML = `
+          <p class="gov-hint">Cada ação da governança grava um <strong>evento de domínio</strong> no Postgres (outbox, na mesma transação)
+            e o publica no <strong>Redis Stream</strong> <code>${esc(bus.stream)}</code>. Os <strong>agentes LLM</strong> são consumidores
+            desse stream: o <em>agente-publicacao</em> reage a <code>proposta.aprovada</code> e o <em>agente-ontology-learning</em>
+            a <code>agente.ingestao_solicitada</code>.</p>
+          <div class="gov-toolbar"><button class="btn btn-sm" id="evRefresh">🔄 Atualizar</button></div>
+          <div class="gov-two">
+            <div class="gov-card">
+              <div class="gov-card-head"><strong>Mensageria</strong>
+                <span class="${bus.online ? "st-chip st-ok" : "st-chip st-err"}">${bus.online ? "online" : "fora do ar"}</span></div>
+              <dl class="gov-dl">
+                <dt>Stream</dt><dd class="mono">${esc(bus.stream)} · ${bus.length ?? "—"} mensagem(ns)</dd>
+                <dt>Outbox pendente</dt><dd>${bus.outbox_pending} evento(s) aguardando envio</dd>
+                ${bus.error ? `<dt>Erro</dt><dd>${esc(bus.error)}</dd>` : ""}
+              </dl>
+            </div>
+            <div class="gov-card">
+              <div class="gov-card-head"><strong>Agentes (consumer groups)</strong></div>
+              ${bus.groups.length ? `<table class="gov-table"><thead><tr><th>Agente</th><th>Consumidores</th><th>Pendentes</th><th>Atraso</th></tr></thead>
+                <tbody>${bus.groups.map((g) => `<tr><td><code>${esc(g.name)}</code></td><td>${g.consumers}</td><td>${g.pending}</td><td>${g.lag ?? "—"}</td></tr>`).join("")}</tbody></table>`
+                : `<div class="gov-muted">Nenhum agente inscrito (o serviço <code>agentes</code> está rodando?).</div>`}
+            </div>
+          </div>
+          <div class="gov-card">
+            <div class="gov-card-head"><strong>Trabalhos dos agentes</strong></div>
+            ${data.jobs.length ? `<div class="table-scroll"><table class="gov-table"><thead><tr><th>#</th><th>Agente</th><th>Status</th><th>Ontologia</th><th>Proposta</th><th>Pedido por</th><th>Resultado</th><th>Atualizado</th></tr></thead>
+              <tbody>${data.jobs.map((j) => `<tr><td>${j.id}</td><td>${esc(JOB_KIND[j.kind] || j.kind)}</td><td>${JOB_STATUS[j.status] || esc(j.status)}</td>
+                <td>${esc(j.ontology_name || "—")}</td><td>${j.proposal_id ? `<a href="#" data-prop="${j.proposal_id}">#${j.proposal_id}</a>` : "—"}</td>
+                <td>${esc(j.requested_by_name || "—")}</td><td class="small">${esc(j.error || j.summary || "")}</td><td>${fmtDate(j.updated_at)}</td></tr>`).join("")}</tbody></table></div>`
+              : `<div class="gov-muted">Nenhum trabalho ainda.</div>`}
+          </div>
+          <div class="gov-card">
+            <div class="gov-card-head"><strong>Eventos recentes</strong><span class="gov-muted">${data.events.length} mais recentes</span></div>
+            <div class="table-scroll"><table class="gov-table"><thead><tr><th>#</th><th>Evento</th><th>Agregado</th><th>Ator</th><th>Detalhe</th><th>Criado</th><th>No stream</th></tr></thead>
+              <tbody>${data.events.map((e) => `<tr><td>${e.id}</td><td><code>${esc(e.type)}</code></td><td class="mono small">${esc(e.aggregate)}</td>
+                <td>${esc(e.actor || "—")}</td>
+                <td class="small">${esc([e.payload.to_status && `→ ${e.payload.to_status}`, e.payload.note, e.payload.version && `v${e.payload.version}`].filter(Boolean).join(" · "))}</td>
+                <td>${fmtDate(e.created_at)}</td><td>${e.published_at ? "✅" : "⏳ outbox"}</td></tr>`).join("")}</tbody></table></div>
+          </div>`;
+        $("evRefresh").onclick = () => renderGov();
+        body.querySelectorAll("[data-prop]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); openGov("solicitacoes", { proposalId: +a.dataset.prop }); }));
+    }
+
     // ---------- Aba: Papéis e acesso ----------
     function renderRolesTab(body) {
         const meta = OntoGov.meta;
@@ -1080,7 +1194,7 @@
             cadastrar_ontologia: "Cadastrar ontologias", analisar_proposta: "Assumir/analisar solicitação",
             editar_ontologia: "Criar/alterar classes, relações e triplas", corrigir_triplas: "Corrigir novas triplas",
             submeter_verificacao: "Submeter à verificação automática", validar_alteracao: "Validar / aprovar / rejeitar",
-            publicar_versao: "Publicar nova versão"
+            publicar_versao: "Publicar nova versão (pacote preparado pelo agente)"
         };
         const user = OntoGov.auth.user;
         body.innerHTML = `
@@ -1092,6 +1206,8 @@
               ${roles.map((r) => `<td class="${rs.includes(r) ? "yes" : "no"}">${rs.includes(r) ? "Sim" : "Não"}</td>`).join("")}</tr>`).join("")}</tbody>
           </table></div>
           <ul class="gov-hint">
+            <li>O <strong>${esc(meta.roles[builderRole()])}</strong> faz os ajustes na ontologia; o <strong>${esc(meta.roles[validatorRole()])}</strong> aprova e publica.</li>
+            <li>A aprovação gera o evento <code>proposta.aprovada</code> na mensageria; o agente LLM prepara o pacote (versão, reverificação, notas) e um humano publica.</li>
             <li>Quem solicitou ou construiu a alteração não aprova a própria proposta.</li>
             <li>Nenhuma alteração gerada automaticamente é publicada sem validação humana.</li>
             <li>A publicação só é permitida para propostas com status <strong>Aprovada</strong>.</li>

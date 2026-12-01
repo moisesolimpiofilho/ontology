@@ -2,7 +2,7 @@
 
 **Objetivo:** garantir que toda necessidade de mudança na ontologia entre no fluxo de governança como uma solicitação (issue) rastreável.
 
-**Quem executa:** qualquer papel humano (Stakeholder, Engenheiro de Conhecimento, Especialista de Domínio) ou o Agente LLM. A triagem é do Engenheiro de Conhecimento.
+**Quem executa:** qualquer papel humano (Stakeholder, Engenheiro de Conhecimento, Especialista de Domínio) ou o Agente LLM. A triagem é do Especialista de Domínio, que fará os ajustes.
 
 ## Abertura
 
@@ -12,13 +12,13 @@
 4. Informar, quando houver: elementos afetados (classes, propriedades, triplas), **fonte do conhecimento** (`dcterms:source`) e evidência.
 5. Registrar. A solicitação recebe o status **Pendente**, com solicitante, origem (humana/automática) e data gravados automaticamente.
 
-## Triagem (Engenheiro de Conhecimento)
+## Triagem (Especialista de Domínio)
 
 1. Filtrar as solicitações **Pendentes** da ontologia.
 2. Ler a descrição, a justificativa e os comentários (deliberação).
-3. Se a solicitação for pertinente: **Iniciar análise** — ela passa a **Em análise**, o Engenheiro vira o responsável e a versão oficial atual é fixada como versão base.
+3. Se a solicitação for pertinente: **Iniciar análise** — ela passa a **Em análise**, o Especialista vira o responsável pelos ajustes e a versão oficial atual é fixada como versão base.
 4. Se faltar informação: comentar pedindo complemento ao solicitante.
-5. Se não for pertinente: comentar a recomendação; a rejeição formal é do Especialista de Domínio (SOP-03).
+5. Se não for pertinente: comentar a recomendação; a rejeição formal é do Engenheiro de Conhecimento (SOP-03).
 
 ## Registros gerados
 

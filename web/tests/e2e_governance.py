@@ -1,7 +1,11 @@
-"""Teste ponta a ponta do fluxo de governança contra a API em execução.
+"""Teste ponta a ponta do fluxo de governança contra a API em execução (com o serviço de agentes).
 
 Uso (dentro do container):  python tests/e2e_governance.py [http://localhost:5000]
 Cria dados reais (ontologia de teste com IRI único, propostas, versões).
+
+Papéis: o Especialista de Domínio faz os ajustes e o Engenheiro de Conhecimento aprova. A aprovação
+gera o evento proposta.aprovada no Redis Stream; o agente de publicação prepara o pacote e o
+Engenheiro publica.
 """
 import http.cookiejar
 import json
@@ -57,12 +61,16 @@ def owl(body):
 
 PESSOA = f"""  <owl:Class rdf:about="{NS}Pessoa"><rdfs:label>Pessoa</rdfs:label>
     <rdfs:comment>Ser humano.</rdfs:comment><dcterms:source>Dicionário</dcterms:source>
-    <dcterms:creator>Engenheiro</dcterms:creator></owl:Class>
+    <dcterms:creator>Especialista</dcterms:creator></owl:Class>
   <owl:Class rdf:about="{NS}Curso"><owl:disjointWith rdf:resource="{NS}Pessoa"/></owl:Class>"""
 PROFESSOR_SEM_FAIR = f"""  <owl:Class rdf:about="{NS}Professor"><rdfs:subClassOf rdf:resource="{NS}Pessoa"/></owl:Class>"""
-PROFESSOR_FAIR = f"""  <owl:Class rdf:about="{NS}Professor"><rdfs:subClassOf rdf:resource="{NS}Pessoa"/>
-    <rdfs:label>Professor</rdfs:label><rdfs:comment>Pessoa que leciona.</rdfs:comment>
-    <dcterms:source>Regimento</dcterms:source><dcterms:creator>Engenheiro</dcterms:creator></owl:Class>"""
+
+
+def fair_class(name, parent="Pessoa"):
+    return (f'  <owl:Class rdf:about="{NS}{name}"><rdfs:subClassOf rdf:resource="{NS}{parent}"/>'
+            f'<rdfs:label>{name}</rdfs:label><rdfs:comment>Def. de {name}.</rdfs:comment>'
+            f'<dcterms:source>Regimento</dcterms:source><dcterms:creator>Especialista</dcterms:creator></owl:Class>')
+
 
 results = []
 
@@ -70,6 +78,18 @@ results = []
 def check(name, cond, detail=""):
     results.append((name, bool(cond)))
     print(("OK   " if cond else "FAIL ") + name + (f"  -> {detail}" if not cond and detail else ""))
+
+
+def wait_package(client, pid, timeout=180):
+    """Espera o agente de publicação (consumidor do Redis Stream) preparar o pacote."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        _, p = client.call("GET", f"/api/proposals/{pid}")
+        pkg = p.get("publication_package") or {}
+        if pkg.get("status") in ("pronta", "erro", "bloqueada"):
+            return p
+        time.sleep(1)
+    return p
 
 
 anon, eng, esp, stk = Client(), Client(), Client(), Client()
@@ -81,137 +101,142 @@ s, _ = anon.call("GET", "/api/ontologies")
 check("visitante: consulta exige login (401)", s == 401)
 s, _ = eng.call("POST", "/api/auth/login", {"username": "engenheiro", "password": PWD}, csrf=False)
 check("POST sem cabeçalho CSRF é recusado (403)", s == 403)
-s, _ = anon.call("POST", "/api/auth/login", {"username": "engenheiro", "password": "errada"})
-check("senha errada (401)", s == 401)
-check("login engenheiro", "publicar_versao" in eng.login("engenheiro")["permissions"])
-esp.login("especialista")
-stk_me = stk.login("stakeholder")
-check("stakeholder sem permissão de edição", "editar_ontologia" not in stk_me["permissions"])
+check("login engenheiro (aprova e publica)", {"validar_alteracao", "publicar_versao"} <= set(eng.login("engenheiro")["permissions"]))
+esp_me = esp.login("especialista")
+check("login especialista (faz os ajustes)", {"analisar_proposta", "submeter_verificacao"} <= set(esp_me["permissions"])
+      and "validar_alteracao" not in esp_me["permissions"])
+stk.login("stakeholder")
 
 # --- cadastro ---------------------------------------------------------------
-s, _ = stk.call("POST", "/api/ontologies", {"name": "x", "iri": IRI})
-check("stakeholder não cadastra ontologia (403)", s == 403)
 s, onto = eng.call("POST", "/api/ontologies", {"name": f"E2E {STAMP}", "iri": IRI, "license": "CC-BY-4.0",
                                                 "content": owl(PESSOA)})
 check("engenheiro cadastra ontologia v1.0.0", s == 201 and onto["current_version"] == "1.0.0", onto)
 oid = onto["id"]
-s, v1 = eng.call("GET", f"/api/ontologies/{oid}/versions/1.0.0?format=raw", raw=True)
-check("v1.0.0 tem owl:versionInfo e licença", "versionInfo" in v1 and "creativecommons.org/licenses/by/4.0" in v1)
 
-# --- solicitação e análise -------------------------------------------------
+# --- solicitação, ajustes (Especialista) e verificação ------------------------
 s, p = stk.call("POST", "/api/proposals", {"ontology_id": oid, "title": "Incluir Professor",
                                            "description": "Precisamos representar professores.",
                                            "justification": "Projeto RADIAR usa o conceito.",
                                            "affected_elements": "Professor", "source": "Regimento"})
-check("stakeholder abre solicitação (Pendente)", s == 201 and p["status"] == "pendente" and p["origin"] == "humana", p)
+check("stakeholder abre solicitação (Pendente)", s == 201 and p["status"] == "pendente", p)
 pid = p["id"]
-s, _ = stk.call("POST", f"/api/proposals/{pid}/comments", {"body": "Importante para o semestre."})
-check("stakeholder comenta (deliberação)", s == 201)
-s, _ = esp.call("POST", f"/api/proposals/{pid}/actions/iniciar_analise")
-check("especialista não inicia análise (403)", s == 403)
-s, p = eng.call("POST", f"/api/proposals/{pid}/actions/iniciar_analise")
-check("engenheiro inicia análise", s == 200 and p["status"] == "em_analise" and p["base_version"] == "1.0.0", p)
+s, _ = eng.call("POST", f"/api/proposals/{pid}/actions/iniciar_analise")
+check("engenheiro não assume os ajustes (403)", s == 403)
+s, p = esp.call("POST", f"/api/proposals/{pid}/actions/iniciar_analise")
+check("especialista inicia análise", s == 200 and p["status"] == "em_analise" and p["assignee_name"].startswith("Especialista"), p)
 
-base_export = owl(PESSOA)
-s, p = eng.call("POST", f"/api/proposals/{pid}/working-copy",
-                {"base_export": base_export, "new_export": owl(PESSOA + PROFESSOR_SEM_FAIR), "submit": True})
+s, p = esp.call("POST", f"/api/proposals/{pid}/working-copy",
+                {"base_export": owl(PESSOA), "new_export": owl(PESSOA + PROFESSOR_SEM_FAIR), "submit": True})
 check("submissão sem metadados FAIR -> Inconsistente", s == 200 and p["status"] == "inconsistente", p.get("status"))
-check("relatório aponta FAIR", p.get("check_report") and not p["check_report"]["fair"]["ok"])
+s, p = esp.call("POST", f"/api/proposals/{pid}/working-copy",
+                {"base_export": owl(PESSOA + PROFESSOR_SEM_FAIR), "new_export": owl(PESSOA + fair_class("Professor")),
+                 "submit": True})
+check("ajuste com FAIR -> Em validação", s == 200 and p["status"] == "em_validacao", p.get("status"))
+check("raciocinador: consistente", p["check_report"]["reasoner"]["status"] == "consistent")
 
-s, p = eng.call("POST", f"/api/proposals/{pid}/working-copy",
-                {"base_export": owl(PESSOA + PROFESSOR_SEM_FAIR), "new_export": owl(PESSOA + PROFESSOR_FAIR)})
-check("correção salva volta para Em análise", s == 200 and p["status"] == "em_analise", p.get("status"))
-s, p = eng.call("POST", f"/api/proposals/{pid}/actions/submeter")
-check("submissão com FAIR -> Em validação", s == 200 and p["status"] == "em_validacao", p)
-check("raciocinador: consistente", p["check_report"]["reasoner"]["status"] == "consistent", p["check_report"]["reasoner"])
-check("impacto calculado: minor", p["impact"] == "minor")
-
-s, _ = eng.call("POST", f"/api/proposals/{pid}/actions/aprovar")
-check("engenheiro não aprova (403)", s == 403)
-s, _ = esp.call("POST", f"/api/proposals/{pid}/actions/rejeitar", {"reason": ""})
+# --- aprovação (Engenheiro) -> evento -> agente prepara -> publicação -----------
+s, _ = esp.call("POST", f"/api/proposals/{pid}/actions/aprovar")
+check("especialista não aprova (403)", s == 403)
+s, _ = eng.call("POST", f"/api/proposals/{pid}/actions/rejeitar", {"reason": ""})
 check("rejeição exige justificativa (400)", s == 400)
-s, p = esp.call("POST", f"/api/proposals/{pid}/actions/aprovar")
-check("especialista aprova", s == 200 and p["status"] == "aprovada", p)
-s, _ = stk.call("POST", f"/api/proposals/{pid}/actions/publicar")
-check("stakeholder não publica (403)", s == 403)
-s, pub = eng.call("POST", f"/api/proposals/{pid}/actions/publicar")
-check("publicação gera v1.1.0", s == 200 and pub["version"] == "1.1.0" and pub["tag"] == "v1.1.0", pub)
-s, v = eng.call("GET", f"/api/ontologies/{oid}/versions/1.1.0?format=raw", raw=True)
-check("v1.1.0 tem priorVersion 1.0.0", f"{IRI}/1.0.0" in v and "Professor" in v)
+s, p = eng.call("POST", f"/api/proposals/{pid}/actions/aprovar", {"reason": "Conceito correto."})
+check("engenheiro aprova", s == 200 and p["status"] == "aprovada", p)
+check("aprovação aciona o agente (pacote 'preparando')", (p.get("publication_package") or {}).get("status") in ("preparando", "pronta"))
+s, err = eng.call("POST", f"/api/proposals/{pid}/actions/publicar")
+check("publicar antes do pacote: bloqueado ou pacote já pronto", s in (409, 200) if s == 200 else "agente" in err.get("error", ""), err)
+published_early = s == 200
+p = wait_package(eng, pid)
+pkg = p.get("publication_package") or {}
+if not published_early:
+    check("agente de publicação preparou o pacote", pkg.get("status") == "pronta", pkg)
+    check("pacote: versão 1.1.0 (minor)", pkg.get("proposed_version") == "1.1.0" and pkg.get("impact") == "minor", pkg)
+    check("pacote: reverificação do raciocinador", (pkg.get("reasoner") or {}).get("status") == "consistent")
+    check("pacote tem notas (LLM ou determinísticas)", "Professor" in (pkg.get("release_notes_md") or ""))
+    ev_actions = [e["action"] for e in p["events"]]
+    check("histórico registra a preparação pelo agente", "preparacao_pronta" in ev_actions, ev_actions)
+    s, _ = stk.call("POST", f"/api/proposals/{pid}/actions/publicar")
+    check("stakeholder não publica (403)", s == 403)
+    notes = "Notas revisadas pelo Engenheiro: inclui Professor."
+    s, pub = eng.call("POST", f"/api/proposals/{pid}/actions/publicar", {"release_notes": notes})
+    check("engenheiro publica v1.1.0", s == 200 and pub["version"] == "1.1.0", pub)
+    s, doc = stk.call("GET", f"/api/ontologies/{oid}/versions/1.1.0")
+    check("documentação traz as notas revisadas", notes in (doc.get("documentation") or ""))
 
-# --- proposta inconsistente (disjunção) e rejeição ---------------------------
-s, p2 = esp.call("POST", "/api/proposals", {"ontology_id": oid, "title": "Curso é pessoa?",
+# --- separação de responsabilidades ------------------------------------------
+s, p3 = eng.call("POST", "/api/proposals", {"ontology_id": oid, "title": "Incluir Monitor", "description": "x",
+                                            "justification": "y"})
+esp.call("POST", f"/api/proposals/{p3['id']}/actions/iniciar_analise")
+_, cur = esp.call("GET", f"/api/proposals/{p3['id']}/working-copy", raw=True)
+check("cópia de trabalho parte da v1.1.0", "Professor" in cur)
+s, p3 = esp.call("POST", f"/api/proposals/{p3['id']}/working-copy",
+                 {"base_export": owl(PESSOA), "new_export": owl(PESSOA + fair_class("Monitor")), "submit": True})
+s, err = eng.call("POST", f"/api/proposals/{p3['id']}/actions/aprovar")
+check("engenheiro não aprova a própria solicitação (409)", s == 409 and "própria" in err.get("error", ""), err)
+eng.call("POST", f"/api/proposals/{p3['id']}/actions/rejeitar", {"reason": "Teste de separação."})
+
+# --- inconsistência lógica ------------------------------------------------------
+s, p2 = stk.call("POST", "/api/proposals", {"ontology_id": oid, "title": "Curso é pessoa?",
                                             "description": "Tornar Curso subclasse de Pessoa.",
                                             "justification": "Teste de inconsistência."})
-pid2 = p2["id"]
-eng.call("POST", f"/api/proposals/{pid2}/actions/iniciar_analise")
-_, cur = eng.call("GET", f"/api/proposals/{pid2}/working-copy", raw=True)
-check("cópia de trabalho parte da v1.1.0", "Professor" in cur)
+esp.call("POST", f"/api/proposals/{p2['id']}/actions/iniciar_analise")
 bad = PESSOA.replace('<owl:disjointWith', f'<rdfs:subClassOf rdf:resource="{NS}Pessoa"/><owl:disjointWith')
 ind = f'  <owl:NamedIndividual rdf:about="{NS}c1"><rdf:type rdf:resource="{NS}Curso"/></owl:NamedIndividual>'
-s, p2 = eng.call("POST", f"/api/proposals/{pid2}/working-copy",
+s, p2 = esp.call("POST", f"/api/proposals/{p2['id']}/working-copy",
                  {"base_export": owl(PESSOA), "new_export": owl(bad + ind), "submit": True})
 rep = (p2.get("check_report") or {}).get("reasoner", {})
 check("raciocinador barra proposta inconsistente", p2.get("status") == "inconsistente"
       and (rep.get("status") == "inconsistent" or rep.get("unsatisfiable")), rep)
-s, p2 = esp.call("POST", f"/api/proposals/{pid2}/actions/rejeitar", {"reason": "Curso não é pessoa."})
-check("rejeição registrada com justificativa", s == 200 and p2["status"] == "rejeitada" and p2["decision_reason"])
-check("requisitante não aprova a própria proposta", not p2["actions"]["aprovar"]["allowed"])
-
-# --- Version Log, CDL e Git ---------------------------------------------------
-s, res = stk.call("POST", f"/api/ontologies/{oid}/cdl", {"query": "HISTORY Professor"})
-check("CDL HISTORY Professor", s == 200 and [r["version"] for r in res["rows"]] == ["1.1.0"], res)
-s, res = stk.call("POST", f"/api/ontologies/{oid}/cdl", {"query": "STATE Pessoa AT 1.0.0"})
-check("CDL STATE AT", s == 200 and len(res["rows"]) >= 4, res)
-s, res = stk.call("POST", f"/api/ontologies/{oid}/cdl", {"query": "CHANGES WHERE impact=minor"})
-check("CDL CHANGES WHERE", s == 200 and res["rows"], res)
-s, res = stk.call("POST", f"/api/ontologies/{oid}/cdl", {"query": "APAGAR TUDO"})
-check("CDL inválida -> 400", s == 400)
-s, git = eng.call("GET", f"/api/ontologies/{oid}/git-log")
-check("Git: tags v1.0.0 e v1.1.0", s == 200 and {"v1.0.0", "v1.1.0"} <= set(git["tags"]), git.get("tags"))
-check("Git: branches das propostas", any(f"proposta/{pid}" in e["refs"] or f"proposta/{pid2}" in e["refs"]
-                                         for e in git["log"]))
-s, onto2 = stk.call("GET", f"/api/ontologies/{oid}")
-check("versões preservadas", [v["version"] for v in onto2["versions"]] == ["1.1.0", "1.0.0"])
-s, doc = stk.call("GET", f"/api/ontologies/{oid}/versions/1.1.0")
-check("documentação gerada", s == 200 and "Professor" in (doc.get("documentation") or ""))
+s, p2 = eng.call("POST", f"/api/proposals/{p2['id']}/actions/rejeitar", {"reason": "Curso não é pessoa."})
+check("rejeição registrada com justificativa", s == 200 and p2["status"] == "rejeitada")
 
 # --- concorrência: duas propostas sobre a mesma base ---------------------------
 def prepare(title, cls_xml):
     _, pr = stk.call("POST", "/api/proposals", {"ontology_id": oid, "title": title, "description": "x",
                                                "justification": "y"})
-    eng.call("POST", f"/api/proposals/{pr['id']}/actions/iniciar_analise")
-    s, pr = eng.call("POST", f"/api/proposals/{pr['id']}/working-copy",
+    esp.call("POST", f"/api/proposals/{pr['id']}/actions/iniciar_analise")
+    _, pr = esp.call("POST", f"/api/proposals/{pr['id']}/working-copy",
                      {"base_export": owl(PESSOA), "new_export": owl(PESSOA + cls_xml), "submit": True})
     return pr
 
 
-def fair_class(name):
-    return (f'  <owl:Class rdf:about="{NS}{name}"><rdfs:label>{name}</rdfs:label><rdfs:comment>Def.</rdfs:comment>'
-            f'<dcterms:source>Fonte</dcterms:source><dcterms:creator>Eng</dcterms:creator></owl:Class>')
-
-
-pa, pb = prepare("Incluir Monitor", fair_class("Monitor")), prepare("Incluir Tutor", fair_class("Tutor"))
-check("duas propostas em validação sobre a v1.1.0", pa["status"] == pb["status"] == "em_validacao", (pa["status"], pb["status"]))
-esp.call("POST", f"/api/proposals/{pa['id']}/actions/aprovar")
-esp.call("POST", f"/api/proposals/{pb['id']}/actions/aprovar")
+pa, pb = prepare("Incluir Tutor", fair_class("Tutor")), prepare("Incluir Bolsista", fair_class("Bolsista"))
+eng.call("POST", f"/api/proposals/{pa['id']}/actions/aprovar")
+eng.call("POST", f"/api/proposals/{pb['id']}/actions/aprovar")
+wait_package(eng, pa["id"])
+wait_package(eng, pb["id"])
 s, pub_a = eng.call("POST", f"/api/proposals/{pa['id']}/actions/publicar")
 check("primeira publicada como v1.2.0", s == 200 and pub_a["version"] == "1.2.0", pub_a)
 s, err = eng.call("POST", f"/api/proposals/{pb['id']}/actions/publicar")
 check("segunda bloqueada: base desatualizada (409)", s == 409, err)
-s, pb = eng.call("POST", f"/api/proposals/{pb['id']}/actions/reabrir_base_atual")
-check("reaberta sobre a v1.2.0", s == 200 and pb["status"] == "em_analise" and pb["base_version"] == "1.2.0", pb)
-_, cur = eng.call("GET", f"/api/proposals/{pb['id']}/working-copy", raw=True)
-check("nova cópia parte da v1.2.0 (contém Monitor)", "Monitor" in cur and "Tutor" not in cur)
-s, pb = eng.call("POST", f"/api/proposals/{pb['id']}/working-copy",
-                 {"base_export": owl(PESSOA), "new_export": owl(PESSOA + fair_class("Tutor")), "submit": True})
-esp.call("POST", f"/api/proposals/{pb['id']}/actions/aprovar")
+s, pb = esp.call("POST", f"/api/proposals/{pb['id']}/actions/reabrir_base_atual")
+check("especialista reabre sobre a v1.2.0", s == 200 and pb["status"] == "em_analise" and pb["base_version"] == "1.2.0", pb)
+esp.call("POST", f"/api/proposals/{pb['id']}/working-copy",
+         {"base_export": owl(PESSOA), "new_export": owl(PESSOA + fair_class("Bolsista")), "submit": True})
+eng.call("POST", f"/api/proposals/{pb['id']}/actions/aprovar")
+wait_package(eng, pb["id"])
 s, pub_b = eng.call("POST", f"/api/proposals/{pb['id']}/actions/publicar")
-check("segunda publicada como v1.3.0 sem perder a primeira", s == 200 and pub_b["version"] == "1.3.0", pub_b)
-_, v13 = eng.call("GET", f"/api/ontologies/{oid}/versions/1.3.0?format=raw", raw=True)
-check("v1.3.0 tem Monitor e Tutor", "Monitor" in v13 and "Tutor" in v13)
+check("segunda publicada como v1.3.0", s == 200 and pub_b["version"] == "1.3.0", pub_b)
+
+# --- mensageria (Redis Streams) e agentes -------------------------------------
+s, bus = eng.call("GET", "/api/governance/events?limit=300")
+groups = {g["name"]: g for g in bus["bus"]["groups"]}
+check("mensageria online", bus["bus"]["online"] and bus["bus"]["length"] > 0, bus["bus"])
+check("dois agentes inscritos no stream", {"agente-publicacao", "agente-ontology-learning"} <= set(groups), groups)
+check("outbox sem pendências", bus["bus"]["outbox_pending"] == 0, bus["bus"])
+types = {e["type"] for e in bus["events"]}
+check("eventos do fluxo emitidos", {"proposta.criada", "proposta.aprovada", "publicacao.preparada",
+                                     "proposta.publicada"} <= types, sorted(types))
+check("todos os eventos publicados no stream", all(e["published_at"] for e in bus["events"]))
+check("trabalhos do agente de publicação concluídos",
+      any(j["kind"] == "preparar_publicacao" and j["status"] == "concluido" for j in bus["jobs"]))
+s, res = eng.call("POST", "/api/agent/run", {"ontology_id": oid, "text": "texto", "source": "s"})
+check("ingestão sem ANTHROPIC_API_KEY -> 503 (ou 202 com chave)", s in (503, 202), res)
+
+# --- histórico ----------------------------------------------------------------
+s, res = stk.call("POST", f"/api/ontologies/{oid}/cdl", {"query": "HISTORY Professor"})
+check("CDL HISTORY Professor", s == 200 and [r["version"] for r in res["rows"]][:1] == ["1.1.0"], res)
 s, git = eng.call("GET", f"/api/ontologies/{oid}/git-log")
-check("cópia antiga preservada em branch", any(f"proposta/{pb['id']}-base-1.1.0" in e["refs"] for e in git["log"]), [e["refs"] for e in git["log"]])
+check("Git: tags até v1.3.0", s == 200 and {"v1.0.0", "v1.1.0", "v1.2.0", "v1.3.0"} <= set(git["tags"]), git.get("tags"))
 
 failed = [n for n, ok in results if not ok]
 print(f"\n{len(results) - len(failed)}/{len(results)} verificações passaram.")

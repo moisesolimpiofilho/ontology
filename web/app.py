@@ -45,6 +45,16 @@ def create_app():
             if request.headers.get(CSRF_HEADER) != "1":
                 return jsonify({"error": "Requisição recusada (cabeçalho de segurança ausente)."}), 403
 
+    @app.after_request
+    def publish_events(response):
+        # Eventos gravados no outbox durante a requisição vão para o Redis Stream logo após o commit.
+        # Se o Redis estiver fora, ficam no outbox e o serviço de agentes reenvia.
+        if request.path.startswith("/api/") and request.method in ("POST", "PUT", "PATCH", "DELETE") \
+                and response.status_code < 400:
+            from services.events import try_relay
+            try_relay()
+        return response
+
     @app.errorhandler(413)
     def file_too_large(_err):
         limit_mb = app.config['MAX_CONTENT_LENGTH'] // (1024 * 1024)

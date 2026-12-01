@@ -10,8 +10,9 @@ from datetime import datetime, timezone
 
 from flask import current_app
 
-from services import auth, db, llm_agent, workflow
+from services import auth, db, events, llm_agent, workflow
 from services import database as projections
+from services.auth import BUILDER_ROLE, VALIDATOR_ROLE
 from services.db import Json
 from services.docs import generate_documentation
 from services.fair import fair_check
@@ -209,6 +210,8 @@ def register_ontology(user, name, iri, description, license_value, content=None)
             )
             _version_log_rows(cur, ontology["id"], INITIAL_VERSION, diff, [], inferred, None, user["id"], None,
                               impact_override="initial")
+            events.emit(cur, "ontologia.cadastrada", f"ontologia:{ontology['id']}",
+                        {"ontology_id": ontology["id"], "iri": iri, "version": INITIAL_VERSION}, user["id"])
     except Exception:
         shutil.rmtree(repo.path, ignore_errors=True)
         raise
@@ -268,12 +271,62 @@ def list_proposals(ontology_id=None, status=None, mine_user=None):
     return rows
 
 
-def _event(cur, proposal_id, actor_id, action, from_status, to_status, note=None):
+def _event(cur, proposal_id, actor_id, action, from_status, to_status, note=None, extra=None):
+    """Registra a ação no histórico da proposta e emite o evento de domínio (outbox -> Redis Stream)."""
     cur.execute(
         "INSERT INTO proposal_events (proposal_id, actor_id, action, from_status, to_status, note) "
         "VALUES (%s, %s, %s, %s, %s, %s)",
         (proposal_id, actor_id, action, from_status, to_status, note),
     )
+    events.emit(cur, events.PROPOSAL_EVENTS.get(action, f"proposta.{action}"), f"proposta:{proposal_id}",
+                {"proposal_id": proposal_id, "action": action, "from_status": from_status,
+                 "to_status": to_status, "note": note, **(extra or {})},
+                actor_id)
+
+
+def _create_job(cur, kind, ontology_id, proposal_id, user_id, job_input):
+    cur.execute(
+        "INSERT INTO agent_jobs (kind, ontology_id, proposal_id, requested_by, input) "
+        "VALUES (%s, %s, %s, %s, %s) RETURNING id",
+        (kind, ontology_id, proposal_id, user_id, Json(job_input)),
+    )
+    return cur.fetchone()["id"]
+
+
+def get_job(job_id):
+    row = db.fetch_one(
+        "SELECT j.*, u.display_name AS requested_by_name, o.name AS ontology_name FROM agent_jobs j "
+        "LEFT JOIN users u ON u.id = j.requested_by LEFT JOIN ontologies o ON o.id = j.ontology_id WHERE j.id = %s",
+        (job_id,))
+    if not row:
+        raise GovernanceError("Trabalho do agente não encontrado.", 404)
+    return row
+
+
+def list_jobs(limit=50):
+    rows = db.fetch_all(
+        "SELECT j.id, j.kind, j.status, j.ontology_id, j.proposal_id, j.error, j.created_at, j.updated_at, "
+        "j.result, u.display_name AS requested_by_name, o.name AS ontology_name FROM agent_jobs j "
+        "LEFT JOIN users u ON u.id = j.requested_by LEFT JOIN ontologies o ON o.id = j.ontology_id "
+        "ORDER BY j.id DESC LIMIT %s", (limit,))
+    for r in rows:  # resumo leve para a lista
+        res = r.pop("result", None) or {}
+        r["summary"] = res.get("summary")
+    return rows
+
+
+def _claim_job(job_id):
+    """Marca o trabalho como em processamento só se ainda estiver na fila (atômico).
+
+    Garante que um evento reentregue (ou duplicado) não processe o mesmo trabalho duas vezes.
+    """
+    return db.execute("UPDATE agent_jobs SET status = 'processando', updated_at = now() "
+                      "WHERE id = %s AND status = 'na_fila' RETURNING id", (job_id,)) is not None
+
+
+def _set_job(job_id, status, result=None, error=None):
+    db.execute("UPDATE agent_jobs SET status = %s, result = COALESCE(%s, result), error = %s, updated_at = now() "
+               "WHERE id = %s", (status, Json(result) if result is not None else None, error, job_id))
 
 
 def proposal_detail(proposal_id, user):
@@ -316,7 +369,8 @@ def create_proposal(user, ontology_id, title, description, justification, affect
              (source or "").strip(), (evidence or "").strip(), Json(candidates or [])),
         )
         pid = cur.fetchone()["id"]
-        _event(cur, pid, user["id"], "criada", None, "pendente", note)
+        _event(cur, pid, user["id"], "criada", None, "pendente", note,
+               extra={"ontology_id": ontology_id, "origin": origin, "actor_role": user["role"]})
     return get_proposal(pid)
 
 
@@ -340,11 +394,12 @@ def _require(action, user, p):
         raise GovernanceError(reason, 403 if "papel" in reason or "login" in reason.lower() else 409)
 
 
-def _set_status(cur, p, user, to_status, action, note=None, **fields):
+def _set_status(cur, p, user, to_status, action, note=None, extra_event=None, **fields):
     sets = ["status = %s", "updated_at = now()"] + [f"{k} = %s" for k in fields]
     values = [to_status] + [Json(v) if isinstance(v, (dict, list)) else v for v in fields.values()]
     cur.execute(f"UPDATE proposals SET {', '.join(sets)} WHERE id = %s", (*values, p["id"]))
-    _event(cur, p["id"], user["id"], action, p["status"], to_status, note)
+    _event(cur, p["id"], user["id"], action, p["status"], to_status, note,
+           extra={"ontology_id": p.get("ontology_id"), "actor_role": user.get("role"), **(extra_event or {})})
 
 
 def start_analysis(user, proposal_id):
@@ -399,7 +454,7 @@ def save_working_copy(user, proposal_id, base_export, new_export, submit=False):
     _require("salvar_copia", user, p)
     if not base_export or not new_export:
         raise GovernanceError("Envie o export carregado e o export atual do editor.")
-    if p["base_version"] != p["ontology_version"] and user["role"] == "engenheiro":
+    if p["base_version"] != p["ontology_version"] and user["role"] == BUILDER_ROLE:
         raise GovernanceError(
             f"A versão base ({p['base_version']}) ficou desatualizada: a oficial agora é {p['ontology_version']}. "
             "Reabra a cópia de trabalho para continuar sobre a versão atual.", 409)
@@ -408,23 +463,25 @@ def save_working_copy(user, proposal_id, base_export, new_export, submit=False):
     except SemanticError as e:
         raise GovernanceError(str(e))
 
-    is_specialist = user["role"] == "especialista"
-    message = (f"Proposta #{p['id']}: correção de triplas pelo Especialista" if is_specialist
+    # Quem valida (Engenheiro) pode corrigir triplas durante a validação; quem constrói
+    # (Especialista) faz os ajustes nas etapas de edição.
+    is_validator = user["role"] == VALIDATOR_ROLE
+    message = (f"Proposta #{p['id']}: correção de triplas por {auth.ROLES[VALIDATOR_ROLE]}" if is_validator
                else f"Proposta #{p['id']}: cópia de trabalho atualizada")
     ontology = get_ontology(p["ontology_id"])
     branch, sha = _repo(ontology).save_working_copy(p["id"], p["base_version"], new_text, message, user)
     note = f"+{stats['added']} / -{stats['removed']} tripla(s) (commit {sha[:8]})"
 
     to_status = p["status"]
-    if not is_specialist and p["status"] in ("inconsistente", "aguardando_ajustes"):
+    if not is_validator and p["status"] in ("inconsistente", "aguardando_ajustes"):
         to_status = "em_analise"
     with db.transaction() as cur:
-        _set_status(cur, p, user, to_status, "correcao_especialista" if is_specialist else "salvar_copia", note,
+        _set_status(cur, p, user, to_status, "correcao_validador" if is_validator else "salvar_copia", note,
                     working_copy=new_text, working_commit=sha, branch=branch)
 
     p = get_proposal(proposal_id)
-    if is_specialist:
-        # Correção do Especialista passa de novo pela verificação automática
+    if is_validator:
+        # Correção feita durante a validação passa de novo pela verificação automática
         return _run_and_record_verification(user, p, new_text, "reverificacao")
     if submit:
         return submit_for_verification(user, proposal_id)
@@ -460,15 +517,39 @@ def decide(user, proposal_id, action, reason=None):
     if action in ("aprovar", "rejeitar"):
         fields = {"decided_by": user["id"], "decision_reason": reason or None, "decided_at": _now()}
     with db.transaction() as cur:
-        _set_status(cur, p, user, to_status, action, reason or None, **fields)
+        extra = None
+        if action == "aprovar":
+            # A aprovação vira o evento proposta.aprovada; o agente LLM de publicação o consome
+            # e prepara o pacote. Job e evento entram na mesma transação da aprovação.
+            job_id = _create_job(cur, "preparar_publicacao", p["ontology_id"], p["id"], user["id"],
+                                 {"working_commit": p["working_commit"]})
+            fields["publication_package"] = {"status": "preparando", "job_id": job_id,
+                                             "working_commit": p["working_commit"],
+                                             "requested_at": _now().isoformat()}
+            extra = {"job_id": job_id, "working_commit": p["working_commit"]}
+        _set_status(cur, p, user, to_status, action, reason or None, extra_event=extra, **fields)
+    return get_proposal(proposal_id)
+
+
+def reprocess_preparation(user, proposal_id):
+    """Pede ao agente uma nova preparação (ex.: após erro da API ou base desatualizada resolvida)."""
+    p = get_proposal(proposal_id)
+    _require("reprocessar_preparacao", user, p)
+    with db.transaction() as cur:
+        job_id = _create_job(cur, "preparar_publicacao", p["ontology_id"], p["id"], user["id"],
+                             {"working_commit": p["working_commit"], "reprocessamento": True})
+        _set_status(cur, p, user, "aprovada", "reprocessar_preparacao", "Nova preparação solicitada ao agente.",
+                    extra_event={"job_id": job_id, "working_commit": p["working_commit"]},
+                    publication_package={"status": "preparando", "job_id": job_id,
+                                         "working_commit": p["working_commit"], "requested_at": _now().isoformat()})
     return get_proposal(proposal_id)
 
 
 def reopen_on_current_base(user, proposal_id):
     """Quando outra proposta foi publicada antes: arquiva a cópia antiga e recomeça da versão atual."""
     p = get_proposal(proposal_id)
-    if user["role"] != "engenheiro" or p.get("assignee_id") != user["id"]:
-        raise GovernanceError("Só o Engenheiro responsável pode reabrir a cópia de trabalho.", 403)
+    if user["role"] != BUILDER_ROLE or p.get("assignee_id") != user["id"]:
+        raise GovernanceError(f"Só o {auth.ROLES[BUILDER_ROLE]} responsável pode reabrir a cópia de trabalho.", 403)
     if p["base_version"] == p["ontology_version"]:
         raise GovernanceError("A versão base já é a versão oficial atual.")
     if p["status"] in workflow.FINAL_STATUSES:
@@ -484,14 +565,20 @@ def reopen_on_current_base(user, proposal_id):
         _set_status(cur, p, user, "em_analise", "rebase",
                     f"Base {p['base_version']} → {p['ontology_version']}; cópia anterior em {archived}.",
                     base_version=p["ontology_version"], working_copy=None, working_commit=None,
-                    check_report=None, diff_summary=None, impact=None)
+                    check_report=None, diff_summary=None, impact=None, publication_package=None,
+                    decided_by=None, decided_at=None, decision_reason=None)
     return get_proposal(proposal_id)
 
 
 # ---------------------------------------------------------------------------
 # Publicação (seção 3.5)
 # ---------------------------------------------------------------------------
-def publish(user, proposal_id):
+def publish(user, proposal_id, release_notes=None):
+    """Publica a versão a partir do pacote preparado pelo agente LLM.
+
+    `release_notes`: notas de versão revisadas/editadas pelo humano que publica; se vazio,
+    usa as notas do pacote do agente.
+    """
     p = get_proposal(proposal_id)
     _require("publicar", user, p)
     ontology = get_ontology(p["ontology_id"])
@@ -499,7 +586,10 @@ def publish(user, proposal_id):
     if p["base_version"] != current:
         raise GovernanceError(
             f"A proposta foi feita sobre a versão {p['base_version']}, mas a oficial agora é {current}. "
-            "O Engenheiro deve reabrir a cópia de trabalho sobre a versão atual.", 409)
+            f"O {auth.ROLES[BUILDER_ROLE]} deve reabrir a cópia de trabalho sobre a versão atual.", 409)
+    package = p.get("publication_package") or {}
+    notes_md = (release_notes or "").strip() or package.get("release_notes_md") or ""
+    notes_edited = bool((release_notes or "").strip()) and (release_notes or "").strip() != (package.get("release_notes_md") or "").strip()
 
     full = db.fetch_one("SELECT working_copy, check_report FROM proposals WHERE id = %s", (proposal_id,))
     working = full["working_copy"]
@@ -515,18 +605,27 @@ def publish(user, proposal_id):
     inferred = report.get("inferred_full", [])
     approver = _user_name(p["decided_by"])
     published_at = _now()
+    notes_origin = None
+    if notes_md:
+        model = package.get("model")
+        notes_origin = (f"Preparadas pelo Agente LLM ({model})" if model else "Preparadas pelo agente de publicação")
+        notes_origin += f"; {'editadas' if notes_edited else 'revisadas'} e publicadas por {user['display_name']}."
     documentation = generate_documentation(ontology, version, current, diff["impact"], final, diff, proposal=p,
                                            publisher=user["display_name"], approver=approver,
-                                           published_at=published_at.date().isoformat())
+                                           published_at=published_at.date().isoformat(),
+                                           release_notes=notes_md, release_notes_origin=notes_origin,
+                                           builder=p.get("assignee_name"))
     repo = _repo(ontology)
     try:
         version_log_md = repo.read("main", "VERSION_LOG.md")
     except GitError:
         version_log_md = f"# Version Log — {ontology['name']}\n"
+    summary = (package.get("release_notes") or {}).get("resumo")
     version_log_md += (
         f"\n## {version} ({diff['impact']}) — {published_at.date().isoformat()}\n\n"
-        f"- Proposta #{p['id']}: {p['title']}\n- Engenheiro: {p['assignee_name']}; aprovada por: {approver}; "
-        f"publicada por: {user['display_name']}\n"
+        f"- Proposta #{p['id']}: {p['title']}\n"
+        + (f"- Resumo: {summary}\n" if summary else "")
+        + f"- Ajustes: {p['assignee_name']}; aprovada por: {approver}; publicada por: {user['display_name']}\n"
         + "".join(f"- `{c['concept']}`: {c['change_type']} ({c['impact']})\n" for c in diff["concepts"])
     )
 
@@ -536,7 +635,8 @@ def publish(user, proposal_id):
             "ontology.owl": final,
             f"docs/{version}.md": documentation,
             "VERSION_LOG.md": version_log_md,
-        }, f"Publica versão {version} ({diff['impact']}) — proposta #{p['id']}: {p['title']}", user)
+        }, f"Publica versão {version} ({diff['impact']}) — proposta #{p['id']}: {p['title']}"
+           + (f"\n\n{summary}" if summary else ""), user)
     except GitError as e:
         raise GovernanceError(f"Falha no Git ao publicar: {e}", 500)
 
@@ -553,7 +653,10 @@ def publish(user, proposal_id):
                               p["id"], p["assignee_id"], p["decided_by"])
             cur.execute("UPDATE ontologies SET current_version = %s WHERE id = %s", (version, ontology["id"]))
             _set_status(cur, p, user, "publicada", "publicar", f"Versão {version} ({diff['impact']}), tag {tag_name(version)}",
-                        published_version=version)
+                        extra_event={"version": version, "impact": diff["impact"], "tag": tag_name(version)},
+                        published_version=version,
+                        publication_package={**package, "published_release_notes_md": notes_md,
+                                             "notes_edited_by_human": notes_edited})
     except Exception:
         repo.undo_publish(previous_sha, version)
         raise
@@ -626,3 +729,156 @@ def run_agent(user, ontology_id, text, source, max_candidates=20):
 
     result.pop("raw", None)
     return {**result, "proposal": proposal}
+
+
+
+# ---------------------------------------------------------------------------
+# Agentes LLM orientados a eventos (mensageria)
+# ---------------------------------------------------------------------------
+def request_ingestion(user, ontology_id, text, source, max_candidates=20):
+    """Engenheiro pede uma ingestão: registra o trabalho e emite `agente.ingestao_solicitada`.
+
+    O agente de Ontology Learning consome o evento de forma assíncrona e abre a proposta.
+    """
+    config = current_app.config
+    if not llm_agent.is_configured(config):
+        raise llm_agent.AgentNotConfigured("Agente LLM desativado: defina ANTHROPIC_API_KEY no .env.")
+    ontology = get_ontology(ontology_id)
+    text = (text or "").strip()
+    if not text:
+        raise GovernanceError("Informe o texto do domínio para a ingestão.")
+    limit = config["LLM_MAX_INPUT_CHARS"]
+    if len(text) > limit:
+        raise GovernanceError(f"Texto com {len(text)} caracteres excede o limite de {limit}. Divida o material em partes.")
+    with db.transaction() as cur:
+        job_id = _create_job(cur, "ontology_learning", ontology["id"], None, user["id"],
+                             {"text": text, "source": source or "", "max_candidates": max_candidates})
+        events.emit(cur, "agente.ingestao_solicitada", f"job:{job_id}",
+                    {"job_id": job_id, "ontology_id": ontology["id"], "source": source or ""}, user["id"])
+    return get_job(job_id)
+
+
+def process_ingestion_job(job_id):
+    """Executado pelo agente de Ontology Learning ao consumir `agente.ingestao_solicitada`."""
+    if not _claim_job(job_id):
+        return get_job(job_id)  # evento reentregue: trabalho já tratado ou em andamento
+    job = get_job(job_id)
+    requester = auth.get_user(job["requested_by"])
+    inp = job["input"]
+    try:
+        result = run_agent(requester, job["ontology_id"], inp["text"], inp.get("source"), inp.get("max_candidates", 20))
+    except Exception as exc:
+        message = str(exc) or type(exc).__name__
+        _set_job(job_id, "erro", error=message)
+        with db.transaction() as cur:
+            events.emit(cur, "agente.ingestao_falhou", f"job:{job_id}", {"job_id": job_id, "error": message},
+                        auth.agent_user()["id"])
+        events.try_relay()
+        raise
+    proposal = result.get("proposal")
+    summary = (f"{len(result['candidates'])} candidato(s); proposta #{proposal['id']}" if proposal
+               else "Nenhum candidato novo após a filtragem")
+    _set_job(job_id, "concluido", result={
+        "summary": summary, "proposal_id": proposal["id"] if proposal else None,
+        "candidates": result["candidates"], "filtered_out": result["filtered_out"],
+        "model": result["model"], "usage": result["usage"],
+    })
+    with db.transaction() as cur:
+        events.emit(cur, "agente.candidatos_gerados", f"job:{job_id}",
+                    {"job_id": job_id, "proposal_id": proposal["id"] if proposal else None,
+                     "candidates": len(result["candidates"]), "filtered_out": len(result["filtered_out"])},
+                    auth.agent_user()["id"])
+    events.try_relay()
+    return get_job(job_id)
+
+
+def _deterministic_notes(ontology, version, diff, p):
+    """Notas mínimas quando o LLM não está disponível (o pacote segue utilizável)."""
+    lines = [f"Versão {version} de {ontology['name']} — impacto {diff['impact']}.",
+             "", f"Origem: proposta #{p['id']} — {p['title']}.", "", "Alterações:"]
+    lines += [f"- `{c['concept']}`: {c['change_type']} ({c['impact']}) — {'; '.join(c['reasons'])}"
+              for c in diff["concepts"]]
+    return "\n".join(lines)
+
+
+def prepare_publication(job_id):
+    """Executado pelo agente de publicação ao consumir `proposta.aprovada`.
+
+    Monta o pacote de publicação: reverifica a cópia aprovada com o raciocinador, calcula o
+    impacto e a versão, e pede ao Claude as notas de versão e as orientações aos consumidores.
+    O humano (Engenheiro) revisa o pacote e publica.
+    """
+    if not _claim_job(job_id):
+        return get_job(job_id)
+    job = get_job(job_id)
+    agent = auth.agent_user()
+    p = get_proposal(job["proposal_id"])
+    pkg = {"job_id": job_id, "working_commit": p["working_commit"], "base_version": p["base_version"],
+           "prepared_at": _now().isoformat()}
+
+    def finish(status, note, action):
+        with db.transaction() as cur:
+            _set_status(cur, p, agent, p["status"], action, note,
+                        extra_event={"job_id": job_id, "package_status": status},
+                        publication_package={**pkg, "status": status})
+        events.try_relay()
+
+    try:
+        if p["status"] != "aprovada" or (p.get("publication_package") or {}).get("job_id") != job_id:
+            _set_job(job_id, "concluido", result={"summary": "Ignorado: a proposta mudou desde o pedido."})
+            return get_job(job_id)
+        ontology = get_ontology(p["ontology_id"])
+        current = ontology["current_version"]
+        if p["base_version"] != current:
+            pkg["message"] = (f"A base ({p['base_version']}) está desatualizada: a oficial agora é {current}. "
+                              f"O {auth.ROLES[BUILDER_ROLE]} precisa reabrir a proposta sobre a versão atual.")
+            _set_job(job_id, "concluido", result={"summary": "Bloqueada: base desatualizada"})
+            finish("bloqueada", pkg["message"], "preparacao_falhou")
+            return get_job(job_id)
+
+        working = working_content(p)
+        diff = semantic_diff(get_version(ontology["id"], current)["content"], working)
+        version = bump_version(current, diff["impact"])
+        reasoner = run_reasoner(working, current_app.config["REASONER_TIMEOUT"])
+        pkg.update({
+            "proposed_version": version, "current_version": current, "impact": diff["impact"],
+            "counts": diff["counts"],
+            "concepts": [{k: c[k] for k in ("concept", "change_type", "impact", "reasons")} for c in diff["concepts"]],
+            "reasoner": {k: reasoner.get(k) for k in ("reasoner", "status", "message", "unsatisfiable", "duration_s")}
+                        | {"inferred_count": len(reasoner.get("inferred", []))},
+        })
+        if reasoner["status"] != "consistent" or reasoner.get("unsatisfiable"):
+            pkg["message"] = "A reverificação do raciocinador falhou: " + reasoner.get("message", "")
+            _set_job(job_id, "concluido", result={"summary": "Bloqueada: reverificação falhou"})
+            finish("bloqueada", pkg["message"], "preparacao_falhou")
+            return get_job(job_id)
+
+        config = current_app.config
+        notes, llm_note = None, None
+        if llm_agent.is_configured(config):
+            try:
+                notes = llm_agent.generate_release_notes(config, ontology, p, diff, current, version)
+            except llm_agent.AgentError as exc:
+                llm_note = f"Notas por LLM indisponíveis: {exc}"
+        else:
+            llm_note = "Agente LLM sem ANTHROPIC_API_KEY: notas de versão geradas sem LLM."
+        if notes:
+            pkg.update({"release_notes": notes["notes"], "release_notes_md": notes["markdown"],
+                        "model": notes["model"], "usage": notes["usage"]})
+        else:
+            pkg.update({"release_notes": None, "release_notes_md": _deterministic_notes(ontology, version, diff, p),
+                        "model": None, "llm_note": llm_note})
+        _set_job(job_id, "concluido", result={
+            "summary": f"Pacote pronto: versão {version} ({diff['impact']})" + (" com notas do LLM" if notes else " sem LLM"),
+            "proposed_version": version, "impact": diff["impact"], "model": pkg.get("model")})
+        finish("pronta", f"Pacote de publicação pronto: versão {version} ({diff['impact']}).", "preparacao_pronta")
+        return get_job(job_id)
+    except Exception as exc:
+        message = str(exc) or type(exc).__name__
+        _set_job(job_id, "erro", error=message)
+        pkg["message"] = f"Falha na preparação: {message}"
+        try:
+            finish("erro", pkg["message"], "preparacao_falhou")
+        except Exception:
+            current_app.logger.exception("Falha ao registrar o erro da preparação")
+        raise
