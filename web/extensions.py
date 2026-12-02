@@ -43,7 +43,7 @@ def init_db_clients(app):
             conn.commit()
         with app.app_context():
             from services.auth import seed_users
-            seed_users(app.config['SEED_PASSWORD'])
+            seed_users(app.config['SEED_PASSWORD'], app.config['DEFAULT_USERS_PASSWORD'])
         print("[DB] Postgres conectado e schema de governança verificado.")
     except Exception as e:
         print(f"[DB] Aviso: Postgres indisponível no boot: {e}")

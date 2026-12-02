@@ -33,7 +33,15 @@ Sobe com **Docker Compose**: aplicação Flask + serviço de agentes LLM + Neo4j
 | Stakeholder | Consultar ontologias e versões, registrar solicitações, comentar. |
 | Agentes LLM (automáticos) | **agente-publicacao**: reage à aprovação e prepara a publicação. **agente-ontology-learning**: gera candidatos e abre solicitações. Nunca aprovam nem publicam. |
 
-No primeiro boot (banco sem usuários) são criadas três contas de demonstração: `engenheiro`, `especialista` e `stakeholder`, todas com a senha definida em `SEED_PASSWORD` (veja `.env.example`). O autocadastro na tela de login cria contas de **Stakeholder**. Para criar contas com outros papéis:
+Contas padrão, garantidas em todo boot (inclusive em bancos que já têm usuários), todas com a senha `Sardinha123!` (configurável em `DEFAULT_USERS_PASSWORD`):
+
+| Usuário | Papel |
+|---|---|
+| `pessoa.especialista` | Especialista de Domínio |
+| `pessoa.engenheiro` | Engenheiro de Conhecimento |
+| `pessoa.stakeholder` | Stakeholder |
+
+Além delas, no primeiro boot (banco sem usuários) são criadas três contas de demonstração: `engenheiro`, `especialista` e `stakeholder`, todas com a senha definida em `SEED_PASSWORD` (veja `.env.example`). O autocadastro na tela de login cria contas de **Stakeholder**. Para criar contas com outros papéis:
 
 ```bash
 docker exec -it flask_app flask --app app create-user maria especialista --name "Maria Silva"
@@ -60,6 +68,7 @@ Copie `.env.example` para `.env` para trocar os padrões de desenvolvimento (o `
 |---|---|
 | `SECRET_KEY` | Assina o cookie de sessão do login. |
 | `SEED_PASSWORD` | Senha das contas de demonstração criadas no primeiro boot. |
+| `DEFAULT_USERS_PASSWORD` | Senha das contas padrão `pessoa.*` (padrão `Sardinha123!`; vazio desativa). |
 | `ANTHROPIC_API_KEY` | Liga os agentes LLM (Claude). Vazia: a ingestão (Ontology Learning) fica desativada e o agente de publicação gera as notas sem LLM; o resto funciona. |
 | `LLM_MODEL` / `LLM_EFFORT` | Modelo (padrão `claude-opus-5-5`) e esforço do agente. |
 | `REASONER_TIMEOUT` | Tempo máximo do HermiT por verificação (padrão 120 s). |

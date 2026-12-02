@@ -82,6 +82,8 @@ services:
       - SECRET_KEY=${SECRET_KEY:-dev-secret-key-mude-em-producao}
       # Senha das contas de demonstração criadas no primeiro boot (engenheiro, especialista, stakeholder)
       - SEED_PASSWORD=${SEED_PASSWORD:-ontocube123}
+      # Senha das contas padrão pessoa.especialista, pessoa.engenheiro e pessoa.stakeholder
+      - DEFAULT_USERS_PASSWORD=${DEFAULT_USERS_PASSWORD-Sardinha123!}
       - REPOS_DIR=/data/repos
       # Agentes LLM (Claude). Sem chave: Ontology Learning desativado e o agente de publicação
       # prepara o pacote sem as notas de versão geradas por LLM.

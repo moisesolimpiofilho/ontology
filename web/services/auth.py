@@ -41,6 +41,13 @@ PERMISSIONS = {
 
 AGENT_USERNAME = "agente-llm"
 
+# Contas padrão garantidas em todo boot (mesmo em bancos que já têm usuários), uma por papel humano.
+DEFAULT_USERS = (
+    ("pessoa.especialista", "Pessoa Especialista", "especialista"),
+    ("pessoa.engenheiro", "Pessoa Engenheiro", "engenheiro"),
+    ("pessoa.stakeholder", "Pessoa Stakeholder", "stakeholder"),
+)
+
 
 def has_permission(user, action):
     return bool(user) and user["role"] in PERMISSIONS.get(action, frozenset())
@@ -97,8 +104,9 @@ def authenticate(username, password):
     return user
 
 
-def seed_users(seed_password):
-    """Garante o ator automatizado e, num banco vazio, contas de demonstração para cada papel."""
+def seed_users(seed_password, default_password=None):
+    """Garante o ator automatizado, as contas padrão (DEFAULT_USERS) e, num banco vazio,
+    contas de demonstração para cada papel."""
     create_user(AGENT_USERNAME, "Agente LLM (Ontology Learning)", None, "agente")
     humans = db.fetch_one("SELECT count(*) AS n FROM users WHERE role <> 'agente'")["n"]
     if humans == 0:
@@ -106,6 +114,10 @@ def seed_users(seed_password):
         create_user("especialista", "Especialista de Domínio (demo)", seed_password, "especialista")
         create_user("stakeholder", "Stakeholder (demo)", seed_password, "stakeholder")
         print("[AUTH] Contas de demonstração criadas (senha em SEED_PASSWORD).")
+    if default_password:
+        created = [u for u, name, role in DEFAULT_USERS if create_user(u, name, default_password, role)]
+        if created:
+            print(f"[AUTH] Contas padrão criadas: {', '.join(created)} (senha em DEFAULT_USERS_PASSWORD).")
 
 
 # ---------------------------------------------------------------------------

@@ -19,6 +19,10 @@ class Config:
     # Contas de demonstração criadas no primeiro boot (só se não houver usuários)
     SEED_PASSWORD = os.getenv("SEED_PASSWORD", "ontocube123")
 
+    # Contas padrão (pessoa.especialista, pessoa.engenheiro, pessoa.stakeholder), garantidas em
+    # todo boot. Vazio desativa a criação.
+    DEFAULT_USERS_PASSWORD = os.getenv("DEFAULT_USERS_PASSWORD", "Sardinha123!")
+
     # Raciocinador
     REASONER_TIMEOUT = int(os.getenv("REASONER_TIMEOUT", "120"))
 
