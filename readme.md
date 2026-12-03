@@ -21,10 +21,10 @@ Sobe com **Docker Compose**: aplicação Flask + serviço de agentes LLM + Neo4j
 
 > Para parar: `docker compose down`. Para parar **e apagar todos os dados** (bancos e repositórios Git das ontologias): `docker compose down -v`.
 
-## 👤 Login opcional e papéis
+## 👤 Login obrigatório e papéis
 
-*   **Sem login (modo visitante):** a tela inicial e o editor 3D funcionam por completo — carregar `.owl`, criar e editar classes, relações e objetos, validar e exportar. **Nada é salvo no servidor** e, ao recarregar a página (F5), tudo é perdido.
-*   **Com login:** o painel **🏛️ Governança** libera as funções de acordo com o papel:
+*   **Sem login não há acesso:** qualquer página leva à tela de login (`/login`) e a API responde `401`. Não existe modo visitante nem autocadastro.
+*   **Com login:** o editor 3D abre e o painel **🏛️ Governança** libera as funções de acordo com o papel:
 
 | Papel | Pode |
 |---|---|
@@ -41,7 +41,7 @@ Contas padrão, garantidas em todo boot (inclusive em bancos que já têm usuár
 | `pessoa.engenheiro` | Engenheiro de Conhecimento |
 | `pessoa.stakeholder` | Stakeholder |
 
-Além delas, no primeiro boot (banco sem usuários) são criadas três contas de demonstração: `engenheiro`, `especialista` e `stakeholder`, todas com a senha definida em `SEED_PASSWORD` (veja `.env.example`). O autocadastro na tela de login cria contas de **Stakeholder**. Para criar contas com outros papéis:
+Além delas, no primeiro boot (banco sem usuários) são criadas três contas de demonstração: `engenheiro`, `especialista` e `stakeholder`, todas com a senha definida em `SEED_PASSWORD` (veja `.env.example`). Novas contas só são criadas pela administração:
 
 ```bash
 docker exec -it flask_app flask --app app create-user maria especialista --name "Maria Silva"
@@ -66,25 +66,25 @@ Copie `.env.example` para `.env` para trocar os padrões de desenvolvimento (o `
 
 | Variável | Para quê |
 |---|---|
-| `SECRET_KEY` | Assina o cookie de sessão do login. |
+| `SECRET_KEY` | Assina o cookie de sessão do login. Com `FLASK_DEBUG=0` o app **não sobe** com a chave padrão do repositório nem com chave de menos de 32 caracteres (quem conhece a chave forja uma sessão sem senha). Gere uma com `python -c "import secrets; print(secrets.token_hex(32))"`. |
 | `SEED_PASSWORD` | Senha das contas de demonstração criadas no primeiro boot. |
 | `DEFAULT_USERS_PASSWORD` | Senha das contas padrão `pessoa.*` (padrão `Sardinha123!`; vazio desativa). |
 | `ANTHROPIC_API_KEY` | Liga os agentes LLM (Claude). Vazia: a ingestão (Ontology Learning) fica desativada e o agente de publicação gera as notas sem LLM; o resto funciona. |
 | `LLM_MODEL` / `LLM_EFFORT` | Modelo (padrão `claude-opus-5-5`) e esforço do agente. |
 | `REASONER_TIMEOUT` | Tempo máximo do HermiT por verificação (padrão 120 s). |
 | `NEO4J_PASSWORD`, `POSTGRES_PASSWORD`, `MONGO_PASSWORD` | Senhas dos bancos. |
-| `FLASK_DEBUG` | `1` (padrão) liga o hot reload; o código de `web/` é montado no container. |
+| `FLASK_DEBUG` | `1` (padrão) liga o hot reload; o código de `web/` é montado no container. Use `0` fora do ambiente local (exige `SECRET_KEY` própria). |
 | `MAX_UPLOAD_MB` | Limite das requisições (padrão 10 MB). |
 
 Todas as portas são publicadas apenas em `127.0.0.1`.
 
 ## 🔌 API (resumo)
 
-Requisições que alteram estado exigem o cabeçalho `X-OntoCube: 1` (proteção contra CSRF) e sessão de login.
+Todas as rotas exigem sessão de login, exceto `GET /login` e `POST /api/auth/login`. Requisições que alteram estado exigem também o cabeçalho `X-OntoCube: 1` (proteção contra CSRF).
 
 | Rota | Descrição |
 |---|---|
-| `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, `POST /api/auth/register` | Login opcional. |
+| `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` | Entrar, sair e dados do usuário logado. |
 | `GET/POST /api/ontologies` | Listar / cadastrar ontologia (versão inicial 1.0.0). |
 | `GET /api/ontologies/<id>/versions/<v>[?format=owl]` | Versão publicada, documentação, download. |
 | `GET /api/ontologies/<id>/git-log`, `/graph`, `/version-log` | Histórico Git, grafo no Neo4j, Version Log. |

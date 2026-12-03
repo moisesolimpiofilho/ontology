@@ -802,7 +802,7 @@ body {
     }
 }
 /* ==========================================================================
-   GOVERNANÇA (PocGov): login, modo visitante, contexto da proposta e painel
+   GOVERNANÇA (PocGov): sessão do usuário, contexto da proposta e painel
    ========================================================================== */
 /* A barra superior tem altura fixa: as ferramentas ficam numa linha só (com rolagem horizontal
    quando faltar espaço) e a área de login fica sempre visível à direita. */
@@ -935,7 +935,6 @@ body {
     pointer-events: none;
 }
 
-.visitor-banner,
 .context-bar {
     pointer-events: auto;
     display: flex;
@@ -950,18 +949,11 @@ body {
     box-shadow: var(--shadow-lg);
 }
 
-.visitor-banner {
-    background: rgba(56, 33, 6, 0.92);
-    border: 1px solid rgba(251, 191, 36, 0.55);
-    color: #fde68a;
-}
-
 .context-bar {
     background: rgba(8, 30, 48, 0.94);
     border: 1px solid rgba(56, 189, 248, 0.55);
 }
 
-.visitor-banner[hidden],
 .context-bar[hidden] {
     display: none;
 }
@@ -996,16 +988,29 @@ body {
     border: 1px solid rgba(251, 191, 36, 0.35);
 }
 
-.auth-box {
-    width: min(420px, 96vw);
+/* Tela de login (única página acessível sem sessão) */
+body.login-page {
+    overflow: auto;
+}
+
+.login-wrap {
+    min-height: 100%;
+    display: grid;
+    place-items: center;
+    padding: 24px 16px;
+    background: radial-gradient(ellipse at top, #10203d 0%, var(--bg-app) 65%);
+}
+
+.login-box {
+    width: min(400px, 100%);
+}
+
+.login-box .gov-hint {
+    margin-top: 10px;
 }
 
 .prompt-box {
     width: min(520px, 96vw);
-}
-
-.auth-tabs {
-    margin-bottom: 4px;
 }
 
 form[hidden],

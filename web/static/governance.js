@@ -1,15 +1,16 @@
 /* ==========================================================================
-   CAMADA DE GOVERNANÇA (PocGov) — login opcional, painel de governança e
+   CAMADA DE GOVERNANÇA (PocGov) — sessão do usuário, painel de governança e
    integração do editor 3D com as propostas (cópia de trabalho por branch Git).
 
-   Visitante (sem login): explora, cria e edita no editor, mas nada é salvo;
-   um F5 perde tudo (o estado vive só na memória da página).
+   Não há acesso sem login: o servidor só entrega esta página com sessão válida
+   (sem ela, redireciona para /login). Se a sessão expirar, voltamos ao login.
    ========================================================================== */
 (function () {
     "use strict";
 
+    const initialMe = window.ONTOCUBE_ME || {};
     const OntoGov = (window.OntoGov = {
-        auth: { user: null, permissions: [] },
+        auth: { user: initialMe.user || null, permissions: initialMe.permissions || [] },
         meta: null,
         context: null,       // proposta/versão aberta no editor
         loadedExport: null   // export do editor logo após carregar (base do delta enviado ao servidor)
@@ -44,7 +45,7 @@
         if (!resp.ok) {
             const err = new Error((data && data.error) || `Erro ${resp.status}`);
             err.status = resp.status;
-            if (resp.status === 401) refreshAuth();
+            if (resp.status === 401) goToLogin();
             throw err;
         }
         return data;
@@ -151,15 +152,21 @@
     }
 
     // ------------------------------------------------------------------
-    // Autenticação (opcional)
+    // Autenticação (obrigatória)
     // ------------------------------------------------------------------
+    function goToLogin() {
+        window.location.replace("/login");
+    }
+
     async function refreshAuth() {
+        let me;
         try {
-            const me = await api("GET", "/api/auth/me");
-            OntoGov.auth = { user: me.user, permissions: me.permissions || [] };
+            me = await api("GET", "/api/auth/me");
         } catch (_) {
-            OntoGov.auth = { user: null, permissions: [] };
+            return; // 401 já redireciona para o login; outros erros mantêm a tela como está
         }
+        if (!me.user) return goToLogin();
+        OntoGov.auth = { user: me.user, permissions: me.permissions || [] };
         renderAuthArea();
     }
 
@@ -174,50 +181,17 @@
               <button class="btn btn-sm" id="btnLogout">↩ Sair</button>`;
             $("btnLogout").onclick = logout;
         } else {
-            area.innerHTML = `<button class="btn btn-primary" id="btnLogin">🔐 Entrar</button>`;
-            $("btnLogin").onclick = openAuthModal;
+            area.innerHTML = "";
         }
-        $("visitorBanner").hidden = !!user;
         renderContextBar();
         if ($("govModal").classList.contains("open")) renderGov();
-    }
-
-    function openAuthModal(tab = "login") {
-        switchAuthTab(typeof tab === "string" ? tab : "login");
-        $("authError").hidden = true;
-        $("authModal").classList.add("open");
-        setTimeout(() => $("loginUser").focus(), 30);
-    }
-
-    function switchAuthTab(tab) {
-        document.querySelectorAll("[data-auth-tab]").forEach((b) => b.classList.toggle("active", b.dataset.authTab === tab));
-        $("loginForm").hidden = tab !== "login";
-        $("registerForm").hidden = tab !== "register";
-    }
-
-    function showAuthError(msg) {
-        $("authError").textContent = msg;
-        $("authError").hidden = false;
-    }
-
-    async function afterLogin(me) {
-        OntoGov.auth = { user: me.user, permissions: me.permissions || [] };
-        $("authModal").classList.remove("open");
-        $("loginPass").value = "";
-        $("regPass").value = "";
-        renderAuthArea();
-        showToast(`Bem-vindo(a), ${me.user.display_name} — ${me.user.role_label}.`);
     }
 
     async function logout() {
         try {
             await api("POST", "/api/auth/logout");
         } catch (_) { /* sessão já expirada */ }
-        OntoGov.auth = { user: null, permissions: [] };
-        exitContext(true);
-        $("govModal").classList.remove("open");
-        renderAuthArea();
-        showToast("Você saiu. Modo visitante: as alterações deixam de ser salvas.");
+        goToLogin();
     }
 
     // ------------------------------------------------------------------
@@ -287,9 +261,6 @@
             renderContextBar();
             showToast(id ? `"${label}" carregado localmente: saiu do contexto da proposta #${id}.` : `"${label}" carregado localmente.`);
         }
-        if (!OntoGov.auth.user) {
-            showToast("Modo visitante: o arquivo foi aberto só neste navegador e não será salvo.");
-        }
     };
 
     function loadIntoEditor(contents) {
@@ -342,10 +313,7 @@
     async function saveWorkingCopy(submit) {
         const ctx = OntoGov.context;
         if (!ctx || ctx.kind !== "proposal") return;
-        if (!OntoGov.auth.user) {
-            openAuthModal();
-            return;
-        }
+        if (!OntoGov.auth.user) return goToLogin();
         const newExport = serializeToOWLRDF();
         try {
             showToast(submit ? "Salvando e executando a verificação automática (raciocinador + FAIR)..." : "Salvando cópia de trabalho...");
@@ -463,9 +431,7 @@
         const body = $("govBody");
         document.querySelectorAll("[data-gov-tab]").forEach((b) => b.classList.toggle("active", b.dataset.govTab === state.tab));
         const user = OntoGov.auth.user;
-        $("govSubtitle").textContent = user
-            ? `${user.display_name} — ${user.role_label}`
-            : "Modo visitante";
+        $("govSubtitle").textContent = user ? `${user.display_name} — ${user.role_label}` : "";
         // O painel cobre a barra superior: oferece "Sair" aqui também
         $("btnGovLogout").hidden = !user;
         try {
@@ -474,16 +440,8 @@
             body.innerHTML = `<div class="gov-error">${esc(err.message)}</div>`;
             return;
         }
-        if (!user && state.tab !== "papeis") {
-            body.innerHTML = `
-              <div class="gov-empty">
-                <h3>Entre para acessar a governança</h3>
-                <p>Sem login você usa o editor 3D livremente (criar, editar, explorar), mas nada é salvo e um F5 apaga tudo.
-                   Com login, cada papel do modelo de governança tem suas permissões: Engenheiro de Conhecimento,
-                   Especialista de Domínio e Stakeholder.</p>
-                <button class="btn btn-primary" id="govLoginBtn">🔐 Entrar</button>
-              </div>`;
-            $("govLoginBtn").onclick = () => openAuthModal();
+        if (!user) {
+            body.innerHTML = `<div class="gov-loading">Carregando sessão…</div>`;
             return;
         }
         body.innerHTML = `<div class="gov-loading">Carregando…</div>`;
@@ -1199,7 +1157,7 @@
         const user = OntoGov.auth.user;
         body.innerHTML = `
           <p class="gov-hint">Matriz de permissões do modelo de governança (seção 2), aplicada no servidor em cada requisição.
-            ${user ? `Seu papel: <strong>${esc(user.role_label)}</strong>.` : "Você está no modo visitante: pode usar o editor, mas nada é salvo."}</p>
+            ${user ? `Seu papel: <strong>${esc(user.role_label)}</strong>.` : ""}</p>
           <div class="table-scroll"><table class="gov-table matrix">
             <thead><tr><th>Funcionalidade</th>${roles.map((r) => `<th>${esc(meta.roles[r])}</th>`).join("")}</tr></thead>
             <tbody>${Object.entries(meta.permissions).map(([perm, rs]) => `<tr><td>${esc(labels[perm] || perm)}</td>
@@ -1222,33 +1180,10 @@
         $("btnOpenGov").onclick = () => openGov(state.tab);
         $("btnCloseGov").onclick = closeGov;
         $("btnGovLogout").onclick = logout;
-        $("btnCloseAuth").onclick = () => $("authModal").classList.remove("open");
-        $("btnVisitorLogin").onclick = () => openAuthModal();
         document.querySelectorAll("[data-gov-tab]").forEach((b) => (b.onclick = () => openGov(b.dataset.govTab)));
-        document.querySelectorAll("[data-auth-tab]").forEach((b) => (b.onclick = () => switchAuthTab(b.dataset.authTab)));
-
-        $("loginForm").onsubmit = async (e) => {
-            e.preventDefault();
-            try {
-                afterLogin(await api("POST", "/api/auth/login", { username: $("loginUser").value, password: $("loginPass").value }));
-            } catch (err) {
-                showAuthError(err.message);
-            }
-        };
-        $("registerForm").onsubmit = async (e) => {
-            e.preventDefault();
-            try {
-                afterLogin(await api("POST", "/api/auth/register", {
-                    display_name: $("regName").value, username: $("regUser").value, password: $("regPass").value
-                }));
-            } catch (err) {
-                showAuthError(err.message);
-            }
-        };
         document.addEventListener("keydown", (e) => {
             if (e.key !== "Escape") return;
             if ($("govPromptModal").classList.contains("open")) $("govPromptCancel").click();
-            else if ($("authModal").classList.contains("open")) $("authModal").classList.remove("open");
             else if ($("govModal").classList.contains("open")) closeGov();
         });
     }

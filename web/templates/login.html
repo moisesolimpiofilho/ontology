@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Entrar — OntoCube 3D</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='index.css') }}">
+</head>
+<body class="login-page">
+  <main class="login-wrap">
+    <div class="modal-box login-box">
+      <div class="modal-header">
+        <div class="brand">
+          <div class="brand-badge">3D</div>
+          <div>
+            <div class="brand-title">OntoCube 3D</div>
+            <div class="brand-sub">Acesso restrito a usuários cadastrados</div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-body">
+        <form id="loginForm" class="form-grid">
+          <label class="label-sm" for="loginUser">Usuário</label>
+          <input class="input" id="loginUser" autocomplete="username" autocapitalize="none" required autofocus />
+          <label class="label-sm" for="loginPass">Senha</label>
+          <input class="input" id="loginPass" type="password" autocomplete="current-password" required />
+          <button class="btn btn-primary" type="submit" id="btnLogin">🔐 Entrar</button>
+        </form>
+        <div class="gov-error" id="authError" role="alert" hidden></div>
+        <p class="gov-hint">Não tem acesso? Peça uma conta à administração da plataforma.</p>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      "use strict";
+      const form = document.getElementById("loginForm");
+      const btn = document.getElementById("btnLogin");
+      const errorBox = document.getElementById("authError");
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        errorBox.hidden = true;
+        btn.disabled = true;
+        try {
+          const resp = await fetch("/api/auth/login", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json", "X-OntoCube": "1" },
+            body: JSON.stringify({
+              username: document.getElementById("loginUser").value,
+              password: document.getElementById("loginPass").value
+            })
+          });
+          if (resp.ok) {
+            window.location.replace("/");
+            return;
+          }
+          let msg = `Erro ${resp.status}`;
+          try { msg = (await resp.json()).error || msg; } catch (_) { /* resposta sem JSON */ }
+          errorBox.textContent = msg;
+          errorBox.hidden = false;
+          document.getElementById("loginPass").value = "";
+          document.getElementById("loginPass").focus();
+        } catch (_) {
+          errorBox.textContent = "Não foi possível falar com o servidor. Tente novamente.";
+          errorBox.hidden = false;
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

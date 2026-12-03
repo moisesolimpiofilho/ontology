@@ -94,11 +94,11 @@ def wait_package(client, pid, timeout=180):
 
 anon, eng, esp, stk = Client(), Client(), Client(), Client()
 
-# --- login opcional / proteção --------------------------------------------
-s, me = anon.call("GET", "/api/auth/me")
-check("visitante: /me sem usuário", s == 200 and me["user"] is None)
+# --- login obrigatório / proteção ------------------------------------------
+s, _ = anon.call("GET", "/api/auth/me")
+check("sem login: /me -> 401", s == 401)
 s, _ = anon.call("GET", "/api/ontologies")
-check("visitante: consulta exige login (401)", s == 401)
+check("sem login: consulta exige login (401)", s == 401)
 s, _ = eng.call("POST", "/api/auth/login", {"username": "engenheiro", "password": PWD}, csrf=False)
 check("POST sem cabeçalho CSRF é recusado (403)", s == 403)
 check("login engenheiro (aprova e publica)", {"validar_alteracao", "publicar_versao"} <= set(eng.login("engenheiro")["permissions"]))

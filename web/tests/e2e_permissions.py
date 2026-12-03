@@ -5,12 +5,14 @@ Cada verificação tenta uma ação com um papel e compara com o esperado (liber
 Deixa propostas de exemplo em vários status (impressas no fim) para o teste pela interface.
 Cria dados reais: ontologia de teste, propostas e contas de teste (especialista2, stakeholders temporários).
 """
+import http.client
 import http.cookiejar
 import json
 import os
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import psycopg2
@@ -55,6 +57,17 @@ class Client:
 
     def session_cookie(self):
         return next((f"{c.name}={c.value}" for c in self.jar if c.name == "session"), None)
+
+
+def raw_get(path, cookie=None):
+    """GET sem seguir redirecionamentos: devolve (status, Location)."""
+    url = urllib.parse.urlparse(BASE)
+    conn = http.client.HTTPConnection(url.hostname, url.port)
+    conn.request("GET", path, headers={"Cookie": cookie} if cookie else {})
+    resp = conn.getresponse()
+    resp.read()
+    conn.close()
+    return resp.status, resp.getheader("Location") or ""
 
 
 results = []
@@ -103,8 +116,18 @@ def fair_class(name):
 # ===========================================================================
 G = "login"
 anon = Client()
-s, me = anon.call("GET", "/api/auth/me")
-check(G, "visitante: /me responde sem usuário", s == 200 and me["user"] is None and me["permissions"] == [])
+s, _ = anon.call("GET", "/api/auth/me")
+check(G, "sem login: /me -> 401", s == 401)
+s, loc = raw_get("/")
+check(G, "sem login: página inicial redireciona para /login", s in (301, 302, 303) and loc.endswith("/login"), (s, loc))
+s, loc = raw_get("/static/index.js")
+check(G, "sem login: editor (index.js) não é entregue", s in (301, 302, 303) and loc.endswith("/login"), (s, loc))
+s, loc = raw_get("/static/governance.js")
+check(G, "sem login: governance.js não é entregue", s in (301, 302, 303) and loc.endswith("/login"), (s, loc))
+s, _ = raw_get("/login")
+check(G, "sem login: tela de login abre (200)", s == 200, s)
+s, _ = raw_get("/static/index.css")
+check(G, "sem login: CSS da tela de login abre (200)", s == 200, s)
 s, b1 = anon.login("engenheiro", "senha-errada")
 check(G, "senha errada -> 401", s == 401, b1)
 s, b2 = anon.login("usuario-que-nao-existe", "qualquer")
@@ -134,42 +157,43 @@ tmp = Client()
 tmp.login("stakeholder")
 old_cookie = tmp.session_cookie()
 tmp.call("POST", "/api/auth/logout")
-s, me = tmp.call("GET", "/api/auth/me")
-check(G, "após logout, /me sem usuário", me["user"] is None)
+s, _ = tmp.call("GET", "/api/auth/me")
+check(G, "após logout, /me -> 401", s == 401)
 replay = Client(cookie=old_cookie)
 s, me = replay.call("GET", "/api/auth/me")
-check(G, "cookie antigo copiado ANTES do logout deixa de valer", me["user"] is None,
-      f"sessão continua válida para {me['user'] and me['user']['username']}")
+check(G, "cookie antigo copiado ANTES do logout deixa de valer", s == 401, me)
+s, loc = raw_get("/", cookie=old_cookie)
+check(G, "cookie antigo não abre a página inicial", s in (301, 302, 303) and loc.endswith("/login"), (s, loc))
 s, me = tmp.login("stakeholder")
 check(G, "depois do logout, um novo login funciona normalmente", s == 200 and me["user"]["username"] == "stakeholder")
 outro = Client()  # mesmo usuário em outro navegador
 outro.login("stakeholder")
 tmp.call("POST", "/api/auth/logout")
-s, me = outro.call("GET", "/api/auth/me")
-check(G, "logout encerra também a sessão do mesmo usuário em outro navegador", me["user"] is None)
+s, _ = outro.call("GET", "/api/auth/me")
+check(G, "logout encerra também a sessão do mesmo usuário em outro navegador", s == 401)
 s, _ = users["stakeholder"].call("GET", "/api/auth/me")
 users["stakeholder"].login("stakeholder")  # a sessão usada pelos testes seguintes também foi encerrada
 
-# Autocadastro
+# Sem autocadastro: contas só pela administração (CLI create-user)
 G = "cadastro"
-reg = Client()
 uname = f"stk{STAMP}"
-s, me = reg.call("POST", "/api/auth/register", {"username": uname, "display_name": "Teste", "password": "senha-forte-1",
-                                                 "role": "engenheiro"})
-check(G, "autocadastro cria sempre Stakeholder (mesmo pedindo role=engenheiro)", s == 201 and me["user"]["role"] == "stakeholder", me)
-s, _ = Client().call("POST", "/api/auth/register", {"username": uname, "password": "senha-forte-1"})
-check(G, "usuário duplicado -> 409", s == 409)
-s, _ = Client().call("POST", "/api/auth/register", {"username": f"x{STAMP}", "password": "curta"})
-check(G, "senha com menos de 8 caracteres -> 400", s == 400)
-s, _ = Client().call("POST", "/api/auth/register", {"username": "Nome Com Espaço", "password": "senha-forte-1"})
-check(G, "usuário inválido -> 400", s == 400)
-s, _ = Client().call("POST", "/api/auth/register", {"username": "engenheiro", "password": "senha-forte-1"})
-check(G, "não sequestra conta existente (engenheiro) -> 409", s == 409)
+body = {"username": uname, "display_name": "Teste", "password": "senha-forte-1"}
+s, _ = Client().call("POST", "/api/auth/register", body)
+check(G, "sem login: autocadastro bloqueado", s in (401, 404), s)
+s, _ = users["engenheiro"].call("POST", "/api/auth/register", body)
+check(G, "rota de autocadastro não existe (404)", s == 404, s)
+check(G, "nenhuma conta criada pela tentativa de autocadastro",
+      not sql("SELECT 1 FROM users WHERE username = %s", (uname,)))
 
 # Conta desativada perde o acesso na hora (inclusive a sessão aberta)
+sql("INSERT INTO users (username, display_name, password_hash, role) VALUES (%s, %s, %s, 'stakeholder')",
+    (uname, "Teste", generate_password_hash("senha-forte-1")))
+reg = Client()
+s, _ = reg.login(uname, "senha-forte-1")
+check(G, "conta criada pela administração faz login", s == 200, s)
 sql("UPDATE users SET active = FALSE WHERE username = %s", (uname,))
-s, me = reg.call("GET", "/api/auth/me")
-check(G, "conta desativada: sessão aberta deixa de valer", me["user"] is None)
+s, _ = reg.call("GET", "/api/auth/me")
+check(G, "conta desativada: sessão aberta deixa de valer", s == 401)
 s, _ = Client().login(uname, "senha-forte-1")
 check(G, "conta desativada: novo login -> 401", s == 401)
 
@@ -181,9 +205,9 @@ sql("INSERT INTO users (username, display_name, password_hash, role) VALUES (%s,
 esp2 = Client()
 esp2.login("especialista2")
 eng, esp, stk = users["engenheiro"], users["especialista"], users["stakeholder"]
-visitor = Client()
+visitor = Client()  # sem login
 
-G = "visitante"
+G = "sem login"
 for path in ("/api/ontologies", "/api/proposals", "/api/governance/events", "/api/governance/sops"):
     s, _ = visitor.call("GET", path)
     expect(G, f"GET {path}", s, False)
@@ -275,7 +299,7 @@ for who, c in (("engenheiro", eng), ("especialista", esp), ("stakeholder", stk))
     s, _ = c.call("POST", f"/api/proposals/{pid}/comments", {"body": f"comentário de {who}"})
     expect(G, who, s, True)
 s, _ = visitor.call("POST", f"/api/proposals/{pid}/comments", {"body": "x"})
-expect(G, "visitante", s, False)
+expect(G, "sem login", s, False)
 
 G = "aprovar"
 s, A = act(eng, "aprovar", {"reason": "ok"})

@@ -3,7 +3,7 @@ import os
 from datetime import date, datetime
 
 import click
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, redirect, request, url_for
 from flask.json.provider import DefaultJSONProvider
 
 from config import Config
@@ -15,6 +15,34 @@ from routes.main import main_bp
 # Cabeçalho exigido em requisições que alteram estado (proteção simples contra CSRF:
 # formulários de outros sites não conseguem enviar cabeçalhos customizados).
 CSRF_HEADER = "X-OntoCube"
+
+# Sem login, nada da plataforma fica acessível: só a tela de login, o POST que autentica e a
+# folha de estilo usada pela tela de login.
+PUBLIC_ENDPOINTS = frozenset({"main.login_page", "auth.login"})
+PUBLIC_STATIC_FILES = frozenset({"index.css"})
+
+# A SECRET_KEY assina o cookie de sessão: quem a conhece fabrica uma sessão de qualquer usuário
+# sem senha. Fora do modo debug, chaves conhecidas (as do repositório) ou curtas impedem o boot.
+KNOWN_SECRET_KEYS = frozenset({"", "dev-secret-key-mude-em-producao"})
+MIN_SECRET_KEY_LENGTH = 32
+
+
+def debug_enabled():
+    return os.getenv("FLASK_DEBUG", "0") == "1"
+
+
+def check_secret_key(app):
+    key = app.config.get("SECRET_KEY") or ""
+    if key not in KNOWN_SECRET_KEYS and len(key) >= MIN_SECRET_KEY_LENGTH:
+        return
+    problem = ("SECRET_KEY padrão do repositório" if key in KNOWN_SECRET_KEYS
+               else f"SECRET_KEY com menos de {MIN_SECRET_KEY_LENGTH} caracteres")
+    hint = 'gere uma com: python -c "import secrets; print(secrets.token_hex(32))"'
+    if debug_enabled():
+        print(f"[AUTH] Aviso: {problem}. Aceita só porque FLASK_DEBUG=1; {hint}")
+        return
+    raise RuntimeError(f"{problem}: com ela qualquer pessoa forja uma sessão de login. "
+                       f"Defina SECRET_KEY no .env ({hint}) ou use FLASK_DEBUG=1 só em desenvolvimento.")
 
 
 class IsoJSONProvider(DefaultJSONProvider):
@@ -28,6 +56,7 @@ class IsoJSONProvider(DefaultJSONProvider):
 def create_app():
     app = Flask(__name__)
     app.config.from_object(Config)
+    check_secret_key(app)
     app.json = IsoJSONProvider(app)
 
     os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
@@ -38,6 +67,20 @@ def create_app():
     app.register_blueprint(main_bp)
     app.register_blueprint(auth_bp)
     app.register_blueprint(gov_bp)
+
+    @app.before_request
+    def require_login():
+        endpoint = request.endpoint
+        if endpoint in PUBLIC_ENDPOINTS:
+            return None
+        if endpoint == "static" and (request.view_args or {}).get("filename") in PUBLIC_STATIC_FILES:
+            return None
+        from services.auth import current_user
+        if current_user():
+            return None
+        if request.path.startswith("/api/"):
+            return jsonify({"error": "Faça login para acessar a plataforma."}), 401
+        return redirect(url_for("main.login_page"))
 
     @app.before_request
     def csrf_guard():
@@ -80,5 +123,4 @@ def create_app():
 if __name__ == "__main__":
     app = create_app()
     # Debug (reloader + debugger interativo) só quando pedido explicitamente
-    debug = os.getenv("FLASK_DEBUG", "0") == "1"
-    app.run(host="0.0.0.0", port=5000, debug=debug)
+    app.run(host="0.0.0.0", port=5000, debug=debug_enabled())

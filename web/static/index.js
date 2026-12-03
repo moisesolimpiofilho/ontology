@@ -136,8 +136,9 @@ const DC_NS = "http://purl.org/dc/elements/1.1/";
 
 // Criador padrão dos elementos novos (metadado FAIR dcterms:creator)
 function defaultCreator() {
-    const u = window.OntoGov && window.OntoGov.auth && window.OntoGov.auth.user;
-    return u ? u.display_name : "Visitante";
+    const u = (window.OntoGov && window.OntoGov.auth && window.OntoGov.auth.user)
+        || (window.ONTOCUBE_ME && window.ONTOCUBE_ME.user);
+    return u ? u.display_name : "";
 }
 
 // Metadados FAIR obrigatórios por elemento (PocGov seção 5)
