@@ -1,6 +1,6 @@
 # OntoCube 3D — Guia de Execução e Banco de Dados
 
-Este projeto sobe uma aplicação Flask (OntoCube 3D) juntamente com três bancos de dados (Neo4j, PostgreSQL e MongoDB) utilizando **Docker Compose**. A aplicação recebe arquivos de ontologia (`.owl`, `.rdf`) via upload e persiste os dados estruturados em cada um dos bancos.
+Este projeto sobe duas aplicações Flask (`governanca` e `learning`) e os serviços MongoDB, Redis e Neo4j utilizando **Docker Compose**. A aplicação recebe arquivos de ontologia (`.owl`, `.rdf`) via upload, armazena o arquivo, os dados parseados e os metadados do upload no MongoDB, e persiste os dados do grafo no Neo4j.
 
 ## 📋 Pré-requisitos
 *   [Docker](https://docs.docker.com/get-docker/) instalado.
@@ -18,7 +18,8 @@ Este projeto sobe uma aplicação Flask (OntoCube 3D) juntamente com três banco
    docker compose ps
    ```
 4. Acesse a aplicação no navegador:
-   *   **OntoCube 3D:** [http://localhost:5000](http://localhost:5000)
+   *   **Governança:** [http://localhost:5000](http://localhost:5000)
+   *   **Learning:** [http://localhost:5001](http://localhost:5001)
 
 > **Nota:** Para parar os containers, use `docker compose down`. Para parar e apagar os dados dos bancos, use `docker compose down -v`.
 
@@ -34,14 +35,7 @@ Abaixo estão as credenciais configuradas no `docker-compose.yml` para facilitar
 *   **Usuário:** `neo4j`
 *   **Senha:** `senha_forte_neo4j`
 
-### 2. PostgreSQL (Banco Relacional)
-*   **Host:** `localhost`
-*   **Porta:** `5432`
-*   **Usuário:** `admin`
-*   **Senha:** `senha_forte_postgres`
-*   **Banco de Dados:** `meubanco`
-
-### 3. MongoDB (Banco de Documentos)
+### 2. MongoDB (Banco de Documentos)
 *   **Host:** `localhost`
 *   **Porta:** `27017`
 *   **Usuário:** `admin`
@@ -53,23 +47,9 @@ Abaixo estão as credenciais configuradas no `docker-compose.yml` para facilitar
 
 ## 🔍 Como visualizar os dados após o upload
 
-Após realizar o upload de um arquivo `.owl` na interface web (http://localhost:5000), os dados serão distribuídos nos três bancos. Siga os passos abaixo para visualizá-los:
+Após realizar o upload de um arquivo `.owl` na interface web (http://localhost:5000), os metadados e o conteúdo ficam na coleção `ontology_snapshots` do MongoDB; os dados do grafo ficam no Neo4j.
 
-### 1. Verificando os metadados no PostgreSQL
-Você pode usar um cliente SQL (como DBeaver, DataGrip ou pgAdmin) ou acessar via terminal:
-
-```bash
-docker exec -it postgres_db psql -U admin -d meubanco
-```
-
-Dentro do terminal do Postgres, execute:
-```sql
--- Ver o histórico de uploads
-SELECT * FROM ontology_uploads ORDER BY uploaded_at DESC;
-```
-*Para sair, digite `\q`.*
-
-### 2. Visualizando o grafo no Neo4j
+### 1. Visualizando o grafo no Neo4j
 Acesse a interface web do Neo4j: [http://localhost:7474](http://localhost:7474).
 Use as credenciais (`neo4j` / `senha_forte_neo4j`) e execute as seguintes consultas Cypher:
 
@@ -84,24 +64,32 @@ MATCH (a:Class)-[:SUBCLASS_OF]->(b:Class) RETURN a, b LIMIT 50;
 MATCH (i:Individual) RETURN i LIMIT 50;
 ```
 
-### 3. Visualizando os documentos no MongoDB
-Acesse o terminal do MongoDB usando o comando correto (com `authSource=admin`):
+### 2. Visualizando os uploads no MongoDB
+A primeira vez, envie uma ontologia pela aplicação. Depois, abra o shell do MongoDB no container:
 
 ```bash
 docker exec -it mongo_db mongosh -u admin -p senha_forte_mongo --authenticationDatabase admin
 ```
 
-Dentro do shell do Mongo, execute:
+No `mongosh`, selecione o banco e liste os 20 uploads mais recentes. A consulta exibe os metadados sem imprimir o XML bruto nem os dados parseados:
+
 ```javascript
-// Seleciona o banco de dados
 use ontocube
 
-// Lista os snapshots salvos (XML bruto + dados parseados)
-db.ontology_snapshots.find().pretty()
-
-// Se quiser ver apenas os metadados de um documento específico
-db.ontology_snapshots.find({}, {filename: 1, uploaded_at: 1})
+db.ontology_snapshots.find(
+  {},
+  {
+    filename: 1,
+    base_iri: 1,
+    class_count: 1,
+    ind_count: 1,
+    prop_count: 1,
+    extras: 1,
+    uploaded_at: 1
+  }
+).sort({ uploaded_at: -1 }).limit(20).pretty()
 ```
-*Para sair, digite `exit`.*
+
+Para inspecionar também o conteúdo do arquivo e os dados parseados, execute `db.ontology_snapshots.find().sort({ uploaded_at: -1 }).limit(1).pretty()`. Para sair do `mongosh`, digite `exit`.
 
 ---

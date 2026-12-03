@@ -1,5 +1,4 @@
 Flask
 rdflib
 neo4j
-psycopg2-binary
 pymongo

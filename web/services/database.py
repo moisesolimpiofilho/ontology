@@ -1,36 +1,23 @@
-from datetime import datetime
-from psycopg2.extras import Json
-import psycopg2
+from datetime import datetime, timezone
 
-import extensions 
+from rdflib import OWL
 
-def save_to_postgres(pg_dsn, filename, base_iri, parsed):
-    with psycopg2.connect(pg_dsn) as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                INSERT INTO ontology_uploads
-                    (filename, base_iri, class_count, ind_count, prop_count, extras)
-                VALUES (%s, %s, %s, %s, %s, %s)
-                RETURNING id;
-                """,
-                (
-                    filename, base_iri,
-                    len(parsed["classes"]), len(parsed["individuals"]),
-                    len(parsed["obj_props"]) + len(parsed["data_props"]),
-                    Json({"obj_props": len(parsed["obj_props"]), "data_props": len(parsed["data_props"])}),
-                ),
-            )
-            new_id = cur.fetchone()[0]
-        conn.commit()
-    return new_id
+import extensions
 
-def save_to_mongo(mongo_db_name, filename, raw_content, parsed):
+def save_to_mongo(mongo_db_name, filename, raw_content, base_iri, parsed):
     db = extensions.mongo_client[mongo_db_name]
     coll = db["ontology_snapshots"]
     result = coll.insert_one({
         "filename": filename,
-        "uploaded_at": datetime.utcnow(),
+        "base_iri": base_iri,
+        "class_count": len(parsed["classes"]),
+        "ind_count": len(parsed["individuals"]),
+        "prop_count": len(parsed["obj_props"]) + len(parsed["data_props"]),
+        "extras": {
+            "obj_props": len(parsed["obj_props"]),
+            "data_props": len(parsed["data_props"]),
+        },
+        "uploaded_at": datetime.now(timezone.utc),
         "raw_owl": raw_content,
         "parsed": parsed,
     })
