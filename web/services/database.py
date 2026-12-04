@@ -1,8 +1,11 @@
 from datetime import datetime, timezone
 
 from rdflib import OWL
+from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
 
 import extensions
+
 
 def save_to_mongo(mongo_db_name, filename, raw_content, base_iri, parsed):
     db = extensions.mongo_client[mongo_db_name]
@@ -22,6 +25,38 @@ def save_to_mongo(mongo_db_name, filename, raw_content, base_iri, parsed):
         "parsed": parsed,
     })
     return str(result.inserted_id)
+
+
+def save_ontology_history(mongo_db_name, base_iri, label, snapshot, parent_version=None):
+    db = extensions.mongo_client[mongo_db_name]
+    counters = db["ontology_history_counters"]
+
+    try:
+        counter = counters.find_one_and_update(
+            {"_id": base_iri},
+            {"$inc": {"version": 1}},
+            upsert=True,
+            return_document=ReturnDocument.AFTER,
+        )
+    except DuplicateKeyError:
+        counter = counters.find_one_and_update(
+            {"_id": base_iri},
+            {"$inc": {"version": 1}},
+            return_document=ReturnDocument.AFTER,
+        )
+
+    created_at = datetime.now(timezone.utc)
+    version = counter["version"]
+    db["ontology_history"].insert_one({
+        "base_iri": base_iri,
+        "version": version,
+        "parent_version": parent_version,
+        "label": label,
+        "created_at": created_at,
+        "snapshot": snapshot,
+    })
+    return version, created_at
+
 
 def save_to_neo4j(parsed, base_iri):
     with extensions.neo4j_driver.session() as session:

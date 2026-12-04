@@ -23,6 +23,8 @@ const versionState = {
     currentDiff: null
 };
 
+let versionPersistenceQueue = Promise.resolve();
+
 const uiState = {
     selectedId: null,
     selectedKind: null,      // "class" | "objProp" | "dataProp" | "individual"
@@ -269,23 +271,85 @@ function createVersionSnapshot(actionLabel, resetHistory = false) {
         versionState.history = [];
         versionState.activeIndex = -1;
         versionState.baseIndex = -1;
-    } else if (versionState.activeIndex < versionState.history.length - 1) {
-        versionState.history = versionState.history.slice(0, versionState.activeIndex + 1);
     }
 
-    const verNum = versionState.history.length + 1;
+    const parentEntry = versionState.activeIndex >= 0
+        ? versionState.history[versionState.activeIndex]
+        : null;
+    const verNum = versionState.history.reduce((max, entry) => Math.max(max, entry.version), 0) + 1;
     const now = new Date();
-    const timeStr = now.toTimeString().slice(0, 8);
-    versionState.history.push({
+    const entry = {
         version: verNum,
-        timestamp: timeStr,
+        timestamp: now.toLocaleString("pt-BR"),
         label: actionLabel || `Alteração v${verNum}`,
+        parentVersion: parentEntry?.persisted ? parentEntry.version : null,
         snapshot: snap
-    });
+    };
+    versionState.history.push(entry);
 
     versionState.activeIndex = versionState.history.length - 1;
-    versionState.baseIndex = Math.max(0, versionState.activeIndex - 1);
+    versionState.baseIndex = parentEntry ? versionState.history.indexOf(parentEntry) : versionState.activeIndex;
     recomputeDiff();
+    persistVersionSnapshot(entry, parentEntry);
+}
+
+function persistVersionSnapshot(entry, parentEntry) {
+    versionPersistenceQueue = versionPersistenceQueue.then(async () => {
+        const response = await fetch("/ontologies/history", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                base_iri: entry.snapshot.iri,
+                label: entry.label,
+                parent_version: parentEntry?.persisted ? parentEntry.version : null,
+                snapshot: entry.snapshot
+            })
+        });
+        const result = await response.json();
+        if (!response.ok) {
+            throw new Error(result.error || "Falha ao salvar versão.");
+        }
+        entry.version = result.version;
+        entry.parentVersion = parentEntry?.persisted ? parentEntry.version : null;
+        entry.persisted = true;
+        entry.timestamp = new Date(result.created_at).toLocaleString("pt-BR");
+        renderVersionPanel();
+    }).catch((error) => {
+        console.error("Falha ao persistir versão da ontologia:", error);
+        showToast("Não foi possível salvar esta versão no histórico do servidor.");
+    });
+}
+
+async function loadPersistedHistory() {
+    try {
+        const response = await fetch("/ontologies/history");
+        const result = await response.json();
+        if (!response.ok) {
+            throw new Error(result.error || "Falha ao carregar histórico.");
+        }
+        if (!result.history.length) return null;
+
+        versionState.history = result.history.map((entry) => ({
+            version: entry.version,
+            timestamp: new Date(entry.created_at).toLocaleString("pt-BR"),
+            label: entry.label,
+            parentVersion: entry.parent_version,
+            persisted: true,
+            snapshot: entry.snapshot
+        }));
+        versionState.activeIndex = versionState.history.length - 1;
+        const activeEntry = versionState.history[versionState.activeIndex];
+        const parentIndex = versionState.history.findIndex(
+            (entry) => entry.version === activeEntry.parentVersion
+        );
+        versionState.baseIndex = parentIndex >= 0 ? parentIndex : versionState.activeIndex;
+        restoreSnapshot(activeEntry.snapshot);
+        recomputeDiff();
+        return true;
+    } catch (error) {
+        console.error("Falha ao carregar histórico da ontologia:", error);
+        return error;
+    }
 }
 
 function computeSnapshotDiff(baseSnap, targetSnap) {
@@ -441,8 +505,12 @@ function recomputeDiff() {
 function navigateToVersion(targetIdx) {
     if (targetIdx < 0 || targetIdx >= versionState.history.length) return;
     versionState.activeIndex = targetIdx;
-    versionState.baseIndex = Math.max(0, targetIdx - 1);
-    restoreSnapshot(versionState.history[targetIdx].snapshot);
+    const targetEntry = versionState.history[targetIdx];
+    const parentIndex = versionState.history.findIndex(
+        (entry) => entry.version === targetEntry.parentVersion
+    );
+    versionState.baseIndex = parentIndex >= 0 ? parentIndex : targetIdx;
+    restoreSnapshot(targetEntry.snapshot);
     recomputeDiff();
     refreshAllUI();
     if (uiState.stageActive) {
@@ -703,8 +771,9 @@ function parseOWLRDF(xmlText, sourceLabel = "Arquivo OWL/RDF") {
     uiState.treeRootId = null;
     uiState.stageActive = false;
 
-    const isFirstLoad = versionState.history.length === 0;
-    createVersionSnapshot(`Carregado: ${sourceLabel}`, isFirstLoad);
+    const previousEntry = versionState.history[versionState.activeIndex];
+    const isNewOntology = !previousEntry || previousEntry.snapshot.iri !== ontology.iri;
+    createVersionSnapshot(`Carregado: ${sourceLabel}`, isNewOntology);
     refreshAllUI();
     showToast(`Ontologia carregada (${ontology.classes.size - 1} classes, ${ontology.objProps.size} relações). Selecione uma classe na árvore.`);
 }
@@ -2750,18 +2819,55 @@ function renderVersionPanel() {
 
     timeline.innerHTML = "";
     versionState.history.forEach((v, idx) => {
+        const parentIndex = versionState.history.findIndex(
+            (entry) => entry.version === v.parentVersion
+        );
+        const baseline = parentIndex >= 0
+            ? versionState.history[parentIndex].snapshot
+            : { classes: {}, objProps: {}, dataProps: {}, individuals: {} };
+        const previousClasses = baseline.classes || {};
+        const currentClasses = v.snapshot.classes || {};
+        const classIds = new Set([...Object.keys(previousClasses), ...Object.keys(currentClasses)]);
+        const classChanges = [];
+        for (const id of classIds) {
+            const previousClass = previousClasses[id];
+            const currentClass = currentClasses[id];
+            if (!previousClass && currentClass) {
+                classChanges.push({ id, status: "added", label: currentClass.label || localName(id) });
+            } else if (previousClass && !currentClass) {
+                classChanges.push({ id, status: "removed", label: previousClass.label || localName(id) });
+            }
+        }
+        const filter = document.getElementById("classHistoryFilter").value.trim().toLowerCase();
+        if (filter && !classChanges.some((change) =>
+            `${change.id} ${change.label}`.toLowerCase().includes(filter)
+        )) return;
+
         const row = document.createElement("div");
-        row.className = "tree-row" + (idx === versionState.activeIndex ? " selected" : "");
+        row.className = "tree-row version-timeline-row" + (idx === versionState.activeIndex ? " selected" : "");
         row.innerHTML = `
           <div class="tree-left">
             <span class="badge-pill">v${v.version}</span>
             <span class="tree-label" title="${escapeHtml(v.label)}">${escapeHtml(v.label)}</span>
+            <span class="version-parent">${v.parentVersion ? `← v${v.parentVersion}` : "raiz"}</span>
           </div>
           <span style="font-size:10px; color:var(--text-dim);">${v.timestamp}</span>
         `;
+        if (classChanges.length) {
+            const changes = document.createElement("div");
+            changes.className = "version-class-changes";
+            changes.textContent = classChanges
+                .map((change) => `${change.status === "added" ? "+" : "−"} ${change.label}`)
+                .join(" · ");
+            row.style.flexWrap = "wrap";
+            row.appendChild(changes);
+        }
         row.onclick = () => navigateToVersion(idx);
         timeline.appendChild(row);
     });
+    if (timeline.childElementCount === 0) {
+        timeline.innerHTML = `<div style="font-size:11.5px; color:var(--text-dim);">Nenhuma alteração de classe encontrada.</div>`;
+    }
 
     diffList.innerHTML = "";
     const diff = versionState.currentDiff;
@@ -4076,6 +4182,7 @@ function bindAllEvents() {
     document.getElementById("btnToggleDiffPanel").onclick = toggleDiffFn;
     document.getElementById("btnHudOnlyChanged").onclick = toggleOnlyChangedFn;
     document.getElementById("btnOnlyChangedPanel").onclick = toggleOnlyChangedFn;
+    document.getElementById("classHistoryFilter").oninput = renderVersionPanel;
 
     // CRUD: Criar Entidades
     document.getElementById("btnCreateClass").onclick = () => {
@@ -4228,7 +4335,17 @@ function bindAllEvents() {
    12. INICIALIZAÇÃO
    ========================================================================== */
 window.addEventListener("DOMContentLoaded", () => {
-    bindAllEvents();
-    setupCanvasInteractions();
-    initEmptyOntology();
+    loadPersistedHistory().then((result) => {
+        bindAllEvents();
+        setupCanvasInteractions();
+        if (result === null || result instanceof Error) {
+            initEmptyOntology();
+            if (result instanceof Error) {
+                showToast("Não foi possível carregar o histórico salvo no servidor.");
+            }
+            return;
+        }
+        refreshAllUI();
+        showToast("Histórico da ontologia restaurado.");
+    });
 });

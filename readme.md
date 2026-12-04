@@ -49,6 +49,8 @@ Abaixo estão as credenciais configuradas no `docker-compose.yml` para facilitar
 
 Após realizar o upload de um arquivo `.owl` na interface web (http://localhost:5000), os metadados e o conteúdo ficam na coleção `ontology_snapshots` do MongoDB; os dados do grafo ficam no Neo4j.
 
+Cada versão criada na interface também é salva na coleção `ontology_history`, incluindo o snapshot completo, a versão pai, o rótulo e a data. Ao reabrir a aplicação, a versão mais recente da ontologia é restaurada. Na aba **Versões**, a linha do tempo lista as classes adicionadas (`+`) e removidas (`−`) em cada versão; use o campo de busca para localizar uma classe. Essas versões refletem alterações feitas pela interface e não commits do Git.
+
 ### 1. Visualizando o grafo no Neo4j
 Acesse a interface web do Neo4j: [http://localhost:7474](http://localhost:7474).
 Use as credenciais (`neo4j` / `senha_forte_neo4j`) e execute as seguintes consultas Cypher:

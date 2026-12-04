@@ -2,7 +2,7 @@ import os
 from flask import Blueprint, request, jsonify, current_app
 from bson import ObjectId
 from services.parser import extract_ontology_data
-from services.database import save_to_mongo, save_to_neo4j
+from services.database import save_to_mongo, save_to_neo4j, save_ontology_history
 
 import extensions
 
@@ -85,6 +85,76 @@ def list_ontologies():
         }
         for upload in uploads
     ])
+
+
+@api_bp.route('/ontologies/history', methods=['GET', 'POST'])
+def ontology_history():
+    collection = extensions.mongo_client[current_app.config['MONGO_DB']]["ontology_history"]
+
+    if request.method == 'GET':
+        latest = collection.find_one(
+            {},
+            {"base_iri": 1},
+            sort=[("created_at", -1)],
+        )
+        if not latest:
+            return jsonify({"base_iri": None, "history": []})
+
+        history = collection.find(
+            {"base_iri": latest["base_iri"]},
+            {"_id": 0, "version": 1, "parent_version": 1, "label": 1, "created_at": 1, "snapshot": 1},
+        ).sort("version", 1)
+        return jsonify({
+            "base_iri": latest["base_iri"],
+            "history": [
+                {
+                    **entry,
+                    "created_at": entry["created_at"].isoformat(),
+                }
+                for entry in history
+            ],
+        })
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Corpo JSON inválido"}), 400
+
+    base_iri = data.get("base_iri")
+    label = data.get("label")
+    snapshot = data.get("snapshot")
+    parent_version = data.get("parent_version")
+    if (
+        not isinstance(base_iri, str)
+        or not base_iri.strip()
+        or not isinstance(label, str)
+        or not label.strip()
+        or not isinstance(snapshot, dict)
+        or snapshot.get("iri") != base_iri.strip()
+        or any(not isinstance(snapshot.get(key), dict) for key in ("classes", "objProps", "dataProps", "individuals"))
+        or (
+            parent_version is not None
+            and (isinstance(parent_version, bool) or not isinstance(parent_version, int) or parent_version < 1)
+        )
+    ):
+        return jsonify({"error": "Dados de versão inválidos"}), 400
+
+    try:
+        version, created_at = save_ontology_history(
+            current_app.config['MONGO_DB'],
+            base_iri.strip(),
+            label.strip(),
+            snapshot,
+            parent_version,
+        )
+    except Exception:
+        current_app.logger.exception("Erro ao salvar versão da ontologia")
+        return jsonify({"error": "Falha ao salvar versão da ontologia"}), 500
+
+    return jsonify({
+        "version": version,
+        "created_at": created_at.isoformat(),
+    }), 201
+
 
 @api_bp.route('/ontologies/<mongo_id>/graph')
 def get_ontology_graph(mongo_id):
