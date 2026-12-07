@@ -8,6 +8,7 @@ from flask.json.provider import DefaultJSONProvider
 
 from config import Config
 from extensions import init_db_clients
+from routes.api import api_bp
 from routes.auth import auth_bp
 from routes.governance import gov_bp
 from routes.main import main_bp
@@ -67,6 +68,7 @@ def create_app():
     app.register_blueprint(main_bp)
     app.register_blueprint(auth_bp)
     app.register_blueprint(gov_bp)
+    app.register_blueprint(api_bp)
 
     @app.before_request
     def require_login():

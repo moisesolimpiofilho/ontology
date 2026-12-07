@@ -89,6 +89,7 @@ Todas as rotas exigem sessão de login, exceto `GET /login` e `POST /api/auth/lo
 | `GET /api/ontologies/<id>/versions/<v>[?format=owl]` | Versão publicada, documentação, download. |
 | `GET /api/ontologies/<id>/git-log`, `/graph`, `/version-log` | Histórico Git, grafo no Neo4j, Version Log. |
 | `POST /api/ontologies/<id>/cdl` | Consulta temporal CDL (`HISTORY`, `STATE ... AT`, `CHANGES ...`). |
+| `GET/POST /api/ontologies/history` | Linha do tempo do editor 3D: lê / grava uma alteração (snapshot, versão pai, rótulo). |
 | `GET/POST /api/proposals`, `GET /api/proposals/<id>` | Solicitações. |
 | `POST /api/proposals/<id>/working-copy` | Salvar a cópia de trabalho (e opcionalmente submeter). |
 | `POST /api/proposals/<id>/actions/<ação>` | `iniciar_analise`, `submeter`, `aprovar`, `rejeitar`, `solicitar_ajustes`, `reprocessar_preparacao`, `publicar` (aceita `release_notes` revisadas), `reabrir_base_atual`. |
@@ -131,7 +132,8 @@ Credenciais padrão do `docker-compose.yml` (troque pelo `.env`).
     ```bash
     docker exec -it flask_app git -C /data/repos/<slug> log --all --oneline --decorate
     ```
-*   **MongoDB** (projeção): `ontology_snapshots` (cada versão publicada) e `agent_runs` (execuções do Agente LLM).
+*   **MongoDB** (projeção): `ontology_snapshots` (cada versão publicada), `agent_runs` (execuções do Agente LLM) e `ontology_history` (linha do tempo do editor 3D).
+    Cada alteração feita no editor vira uma entrada em `ontology_history` com o snapshot completo, a versão pai, o rótulo e a data; ao reabrir a aplicação, a linha do tempo da ontologia mais recente é restaurada. Na aba **Versões**, cada entrada lista as classes adicionadas (`+`) e removidas (`−`), e o campo de busca filtra por classe. Essas versões são do editor, não versões publicadas nem commits do Git.
     ```bash
     docker exec -it mongo_db mongosh -u admin -p senha_forte_mongo --authenticationDatabase admin ontocube --eval "db.ontology_snapshots.find({}, {version:1, ontology_iri:1})"
     ```

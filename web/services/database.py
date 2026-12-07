@@ -1,9 +1,13 @@
 """Projeções derivadas da versão oficial (a fonte da verdade é Postgres + Git).
 
-- MongoDB: snapshot de cada versão publicada (XML bruto + estrutura) e execuções do Agente LLM.
+- MongoDB: snapshot de cada versão publicada (XML bruto + estrutura), execuções do Agente LLM
+  e o histórico de alterações do editor 3D (linha do tempo de versões).
 - Neo4j: grafo da ontologia publicada.
 """
 from datetime import datetime, timezone
+
+from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
 
 import extensions
 
@@ -29,6 +33,39 @@ def save_agent_run(mongo_db_name, document):
     coll = extensions.mongo_client[mongo_db_name]["agent_runs"]
     result = coll.insert_one({**document, "created_at": datetime.now(timezone.utc)})
     return str(result.inserted_id)
+
+
+def save_ontology_history(mongo_db_name, base_iri, label, snapshot, parent_version=None):
+    """Grava uma alteração do editor 3D no histórico da ontologia, com número de versão sequencial."""
+    db = extensions.mongo_client[mongo_db_name]
+    counters = db["ontology_history_counters"]
+
+    try:
+        counter = counters.find_one_and_update(
+            {"_id": base_iri},
+            {"$inc": {"version": 1}},
+            upsert=True,
+            return_document=ReturnDocument.AFTER,
+        )
+    except DuplicateKeyError:
+        # Dois upserts simultâneos no primeiro registro: o perdedor só incrementa
+        counter = counters.find_one_and_update(
+            {"_id": base_iri},
+            {"$inc": {"version": 1}},
+            return_document=ReturnDocument.AFTER,
+        )
+
+    created_at = datetime.now(timezone.utc)
+    version = counter["version"]
+    db["ontology_history"].insert_one({
+        "base_iri": base_iri,
+        "version": version,
+        "parent_version": parent_version,
+        "label": label,
+        "created_at": created_at,
+        "snapshot": snapshot,
+    })
+    return version, created_at
 
 
 # ---------------------------------------------------------------------------
