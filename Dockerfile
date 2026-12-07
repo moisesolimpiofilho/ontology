@@ -17,9 +17,11 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY web/ .
 
-# Pasta onde os .owl enviados são salvos e onde ficam os repositórios Git das ontologias
-RUN mkdir -p /app/ontology /data/repos
+ENV PYTHONUNBUFFERED=1
+
+# Garante a criação da pasta onde os .owl serão salvos
+RUN mkdir -p /app/temp
 
 EXPOSE 5000
 
-CMD ["python", "app.py"]
+CMD ["python", "-u", "app.py"]

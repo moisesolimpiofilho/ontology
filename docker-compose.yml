@@ -2,7 +2,6 @@
 # Para trocá-los, crie um arquivo .env na raiz (veja .env.example).
 # Todas as portas ficam presas a 127.0.0.1: nada é exposto para a rede.
 services:
-  # --- Banco de Dados: Neo4j ---
   neo4j:
     image: neo4j:5-community
     container_name: neo4j_db
@@ -132,11 +131,9 @@ services:
       postgres:
         condition: service_healthy
 
-# Define os volumes para persistência dos dados (evita perder dados ao parar containers)
 volumes:
   neo4j_data:
   neo4j_logs:
-  postgres_data:
   mongo_data:
   ontology_repos:
   redis_data:

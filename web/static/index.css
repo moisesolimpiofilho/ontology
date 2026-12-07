@@ -461,6 +461,39 @@ body {
     color: #fda4af;
 }
 
+.version-class-changes {
+    flex: 0 0 100%;
+    font-size: 10px;
+    color: var(--text-dim);
+    padding-left: 22px;
+    overflow-wrap: anywhere;
+}
+
+.version-timeline-row {
+    position: relative;
+    margin-left: 7px;
+    border-left: 1px solid var(--border-strong);
+    border-radius: 0 7px 7px 0;
+}
+
+.version-timeline-row::before {
+    content: "";
+    position: absolute;
+    left: -4px;
+    top: 50%;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent-indigo);
+    transform: translateY(-50%);
+}
+
+.version-parent {
+    flex-shrink: 0;
+    font-size: 9px;
+    color: var(--text-dim);
+}
+
 /* ==================== 3D VIEWPORT STAGE ==================== */
 .stage-wrap {
     position: relative;

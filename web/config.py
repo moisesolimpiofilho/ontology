@@ -43,5 +43,6 @@ class Config:
 
     PG_DSN = os.getenv("PG_DSN", "host=postgres dbname=meubanco user=admin password=senha_forte_postgres")
 
+    
     MONGO_URI = os.getenv("MONGO_URI", "mongodb://admin:senha_forte_mongo@mongo:27017/ontocube?authSource=admin")
     MONGO_DB = os.getenv("MONGO_DB", "ontocube")

@@ -3,6 +3,7 @@
 Editor e visualizador 3D de ontologias OWL/RDF com uma **camada de governança** (modelo PocGov): papéis e permissões, solicitações de alteração (issues), verificação automática com raciocinador OWL DL e metadados FAIR, validação humana, publicação com versionamento semântico em Git, Version Log com consultas temporais (CDL) e um Agente LLM de Ontology Learning.
 
 Sobe com **Docker Compose**: aplicação Flask + serviço de agentes LLM + Neo4j + PostgreSQL + MongoDB + Redis (mensageria).
+Este projeto sobe duas aplicações Flask (`governanca` e `learning`) e os serviços MongoDB, Redis e Neo4j utilizando **Docker Compose**. A aplicação recebe arquivos de ontologia (`.owl`, `.rdf`) via upload, armazena o arquivo, os dados parseados e os metadados do upload no MongoDB, e persiste os dados do grafo no Neo4j.
 
 ## 📋 Pré-requisitos
 *   [Docker](https://docs.docker.com/get-docker/) com o plugin [Docker Compose](https://docs.docker.com/compose/install/) (no Ubuntu/WSL: `sudo apt install docker-compose-v2`).
@@ -18,6 +19,9 @@ Sobe com **Docker Compose**: aplicação Flask + serviço de agentes LLM + Neo4j
    docker compose ps
    ```
 3. Acesse **[http://localhost:5000](http://localhost:5000)**.
+4. Acesse a aplicação no navegador:
+   *   **Governança:** [http://localhost:5000](http://localhost:5000)
+   *   **Learning:** [http://localhost:5001](http://localhost:5001)
 
 > Para parar: `docker compose down`. Para parar **e apagar todos os dados** (bancos e repositórios Git das ontologias): `docker compose down -v`.
 
@@ -97,6 +101,51 @@ Todas as rotas exigem sessão de login, exceto `GET /login` e `POST /api/auth/lo
 | `GET /api/governance/events` | Mensageria: stream, agentes (consumer groups), eventos recentes e trabalhos. |
 
 ## 🧪 Testes
+---
+
+## 🔐 Credenciais e Acessos aos Bancos de Dados
+
+Abaixo estão as credenciais configuradas no `docker-compose.yml` para facilitar o acesso local.
+
+### 1. Neo4j (Banco de Grafos)
+*   **Interface Web (Neo4j Browser):** [http://localhost:7474](http://localhost:7474)
+*   **URL de Conexão (Bolt):** `bolt://localhost:7687`
+*   **Usuário:** `neo4j`
+*   **Senha:** `senha_forte_neo4j`
+
+### 2. MongoDB (Banco de Documentos)
+*   **Host:** `localhost`
+*   **Porta:** `27017`
+*   **Usuário:** `admin`
+*   **Senha:** `senha_forte_mongo`
+*   **Banco de Dados:** `ontocube`
+*   **Auth Source:** `admin`
+
+---
+
+## 🔍 Como visualizar os dados após o upload
+
+Após realizar o upload de um arquivo `.owl` na interface web (http://localhost:5000), os metadados e o conteúdo ficam na coleção `ontology_snapshots` do MongoDB; os dados do grafo ficam no Neo4j.
+
+Cada versão criada na interface também é salva na coleção `ontology_history`, incluindo o snapshot completo, a versão pai, o rótulo e a data. Ao reabrir a aplicação, a versão mais recente da ontologia é restaurada. Na aba **Versões**, a linha do tempo lista as classes adicionadas (`+`) e removidas (`−`) em cada versão; use o campo de busca para localizar uma classe. Essas versões refletem alterações feitas pela interface e não commits do Git.
+
+### 1. Visualizando o grafo no Neo4j
+Acesse a interface web do Neo4j: [http://localhost:7474](http://localhost:7474).
+Use as credenciais (`neo4j` / `senha_forte_neo4j`) e execute as seguintes consultas Cypher:
+
+```cypher
+// Ver todas as classes criadas
+MATCH (c:Class) RETURN c LIMIT 50;
+
+// Ver as relações de herança (subClassOf)
+MATCH (a:Class)-[:SUBCLASS_OF]->(b:Class) RETURN a, b LIMIT 50;
+
+// Ver todos os indivíduos (instâncias)
+MATCH (i:Individual) RETURN i LIMIT 50;
+```
+
+### 2. Visualizando os uploads no MongoDB
+A primeira vez, envie uma ontologia pela aplicação. Depois, abra o shell do MongoDB no container:
 
 ```bash
 # testes unitários (regras, diff semântico, CDL, FAIR, agente com cliente simulado, HermiT real)
@@ -140,3 +189,28 @@ Credenciais padrão do `docker-compose.yml` (troque pelo `.env`).
     MATCH (c:Class) WHERE 'http://xmlns.com/foaf/0.1/' IN c.ontologies RETURN c LIMIT 50;
     MATCH (a:Class)-[:SUBCLASS_OF]->(b:Class) RETURN a, b LIMIT 50;
     ```
+docker exec -it mongo_db mongosh -u admin -p senha_forte_mongo --authenticationDatabase admin
+```
+
+No `mongosh`, selecione o banco e liste os 20 uploads mais recentes. A consulta exibe os metadados sem imprimir o XML bruto nem os dados parseados:
+
+```javascript
+use ontocube
+
+db.ontology_snapshots.find(
+  {},
+  {
+    filename: 1,
+    base_iri: 1,
+    class_count: 1,
+    ind_count: 1,
+    prop_count: 1,
+    extras: 1,
+    uploaded_at: 1
+  }
+).sort({ uploaded_at: -1 }).limit(20).pretty()
+```
+
+Para inspecionar também o conteúdo do arquivo e os dados parseados, execute `db.ontology_snapshots.find().sort({ uploaded_at: -1 }).limit(1).pretty()`. Para sair do `mongosh`, digite `exit`.
+
+---
