@@ -1489,3 +1489,17 @@ ul.gov-hint {
 .pkg-ok { border-color: rgba(52, 211, 153, 0.45); }
 .pkg-wait { border-color: rgba(56, 189, 248, 0.45); }
 .pkg-bad { border-color: rgba(251, 113, 133, 0.45); }
+
+/* Especialista de Domínio: só o editor de triplas e a Governança (ver TRIPLES_ONLY_ROLES em index.js).
+   Os painéis laterais ficam recolhidos pelo mesmo mecanismo do "Ampliar 3D" (.hide-both). */
+body.ui-triples-only #toolbarGroup > .btn:not(#btnOpenEvoModal):not(#btnOpenGov) {
+    display: none;
+}
+
+body.ui-triples-only .sidebar {
+    visibility: hidden;
+}
+
+body.ui-triples-only .workspace {
+    grid-template-rows: 1fr;
+}

@@ -25,6 +25,11 @@ const versionState = {
 
 let versionPersistenceQueue = Promise.resolve();
 
+// Papéis que trabalham só pelo editor de triplas (e pela Governança, onde assumem e submetem
+// solicitações): sem carregar/exportar arquivos, sem Explorador/Inspetor e sem edição direta.
+const TRIPLES_ONLY_ROLES = ["especialista"];
+const triplesOnlyUI = TRIPLES_ONLY_ROLES.includes(window.ONTOCUBE_ME?.user?.role);
+
 const uiState = {
     selectedId: null,
     selectedKind: null,      // "class" | "objProp" | "dataProp" | "individual"
@@ -43,8 +48,8 @@ const uiState = {
     searchQuery: "",
     leftTab: "explorer",
     rightTab: "inspector",
-    panelLeftOpen: true,
-    panelRightOpen: true,
+    panelLeftOpen: !triplesOnlyUI,
+    panelRightOpen: !triplesOnlyUI,
     forestPlanes: []
 };
 
@@ -2752,6 +2757,17 @@ function updateEmptyStageOverlay() {
     }
 
     overlay.style.display = "flex";
+    if (triplesOnlyUI) {
+        const empty = realClasses <= 0 && ontology.individuals.size === 0;
+        title.textContent = empty ? "OntoCube 3D Pronto" : `Ontologia Carregada (${realClasses} classes)`;
+        desc.innerHTML =
+            "Use <strong>✨ Triplas</strong> para propor alterações. Para trabalhar numa solicitação, abra-a em <strong>🏛️ Governança</strong>.";
+        actions.innerHTML = `
+          <button class="btn btn-primary" onclick="openEvolutionModal([])">✨ Triplas</button>
+          ${empty ? "" : `<button class="btn" onclick="showAllOntologyOnStage()">🌲 Exibir Toda a Ontologia</button>`}
+        `;
+        return;
+    }
     if (realClasses <= 0 && ontology.individuals.size === 0) {
         title.textContent = "OntoCube 3D Pronto";
         desc.innerHTML =
@@ -4583,6 +4599,10 @@ function setupToolbarScroll() {
 }
 
 window.addEventListener("DOMContentLoaded", () => {
+    if (triplesOnlyUI) {
+        document.body.classList.add("ui-triples-only");
+        updateWorkspacePanels();
+    }
     setupToolbarScroll();
     loadPersistedHistory().then((result) => {
         bindAllEvents();
