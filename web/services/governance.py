@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 
 from flask import current_app
 
-from services import auth, db, events, llm_agent, workflow
+from services import auth, db, events, llm_agent, notifications, workflow
 from services import database as projections
 from services.auth import BUILDER_ROLE, VALIDATOR_ROLE
 from services.db import Json
@@ -272,7 +272,8 @@ def list_proposals(ontology_id=None, status=None, mine_user=None):
 
 
 def _event(cur, proposal_id, actor_id, action, from_status, to_status, note=None, extra=None):
-    """Registra a ação no histórico da proposta e emite o evento de domínio (outbox -> Redis Stream)."""
+    """Registra a ação no histórico da proposta, emite o evento de domínio (outbox -> Redis Stream)
+    e notifica quem precisa agir na próxima etapa, tudo na mesma transação."""
     cur.execute(
         "INSERT INTO proposal_events (proposal_id, actor_id, action, from_status, to_status, note) "
         "VALUES (%s, %s, %s, %s, %s, %s)",
@@ -282,6 +283,7 @@ def _event(cur, proposal_id, actor_id, action, from_status, to_status, note=None
                 {"proposal_id": proposal_id, "action": action, "from_status": from_status,
                  "to_status": to_status, "note": note, **(extra or {})},
                 actor_id)
+    notifications.for_proposal_event(cur, proposal_id, actor_id, action, from_status, to_status, note)
 
 
 def _create_job(cur, kind, ontology_id, proposal_id, user_id, job_input):
@@ -383,6 +385,8 @@ def add_comment(user, proposal_id, body):
     if not body:
         raise GovernanceError("Comentário vazio.")
     with db.transaction() as cur:
+        # Notifica antes de gravar: quem já comentou recebe; o autor nunca recebe o próprio aviso
+        notifications.for_comment(cur, proposal_id, user["id"], body)
         cur.execute("INSERT INTO proposal_comments (proposal_id, author_id, body) VALUES (%s, %s, %s)",
                     (proposal_id, user["id"], body))
         cur.execute("UPDATE proposals SET updated_at = now() WHERE id = %s", (proposal_id,))
@@ -773,6 +777,7 @@ def process_ingestion_job(job_id):
         with db.transaction() as cur:
             events.emit(cur, "agente.ingestao_falhou", f"job:{job_id}", {"job_id": job_id, "error": message},
                         auth.agent_user()["id"])
+            notifications.for_ingestion(cur, job["requested_by"], auth.agent_user()["id"], error=message)
         events.try_relay()
         raise
     proposal = result.get("proposal")
@@ -788,6 +793,8 @@ def process_ingestion_job(job_id):
                     {"job_id": job_id, "proposal_id": proposal["id"] if proposal else None,
                      "candidates": len(result["candidates"]), "filtered_out": len(result["filtered_out"])},
                     auth.agent_user()["id"])
+        notifications.for_ingestion(cur, job["requested_by"], auth.agent_user()["id"],
+                                    proposal["id"] if proposal else None, len(result["candidates"]))
     events.try_relay()
     return get_job(job_id)
 

@@ -148,3 +148,19 @@ CREATE TABLE IF NOT EXISTS version_log (
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS version_log_concept_idx ON version_log (ontology_id, concept_iri);
+
+-- Notificações por usuário: cada passagem de bola entre os papéis (nova solicitação, aguardando
+-- validação, ajustes solicitados, aprovada, pacote pronto, publicada...) avisa quem precisa agir.
+-- Gravadas na mesma transação da mudança de status (services/notifications.py).
+CREATE TABLE IF NOT EXISTS notifications (
+    id          SERIAL PRIMARY KEY,
+    user_id     INTEGER NOT NULL REFERENCES users(id),
+    proposal_id INTEGER REFERENCES proposals(id),
+    kind        TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    body        TEXT NOT NULL DEFAULT '',
+    actor_id    INTEGER REFERENCES users(id),
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    read_at     TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS notifications_user_idx ON notifications (user_id, read_at, created_at DESC);

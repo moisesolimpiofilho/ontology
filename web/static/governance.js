@@ -175,11 +175,14 @@
         const user = OntoGov.auth.user;
         if (user) {
             area.innerHTML = `
+              ${bellHtml("btnNotif")}
               <span class="auth-chip" title="${esc(user.display_name)} — ${esc(user.role_label)}">👤
                 <span class="auth-name">${esc(user.display_name)}</span>
                 <span class="auth-role">${esc(user.role_label)}</span></span>
               <button class="btn btn-sm" id="btnLogout">↩ Sair</button>`;
             $("btnLogout").onclick = logout;
+            $("btnNotif").onclick = (e) => toggleNotifPanel(e.currentTarget);
+            updateBells();
         } else {
             area.innerHTML = "";
         }
@@ -396,6 +399,120 @@
         refreshAllUI();
         showAllOntologyOnStage();
         showToast(`${n} candidato(s) aplicados no editor. Revise, ajuste e salve a cópia de trabalho.`);
+    }
+
+    // ------------------------------------------------------------------
+    // Notificações (sino): cada passagem de bola entre os papéis avisa quem precisa agir
+    // ------------------------------------------------------------------
+    const NOTIF_POLL_MS = 10000;
+    const NOTIF_ICONS = {
+        nova_solicitacao: "📝", em_analise: "🔧", aguardando_validacao: "⏳", triplas_corrigidas: "✏️",
+        inconsistente: "⚠️", ajustes_solicitados: "↩️", aprovada: "✅", rejeitada: "⛔",
+        pronta_para_publicar: "📦", preparacao_falhou: "⚠️", publicada: "🚀", comentario: "💬",
+        candidatos_gerados: "🤖", ingestao_falhou: "⚠️"
+    };
+    const notif = { unread: 0, items: [], newestId: null, anchor: null };
+
+    function bellHtml(id) {
+        return `<button class="btn btn-sm notif-bell" id="${id}" type="button" title="Notificações">🔔<span class="notif-badge" hidden></span></button>`;
+    }
+
+    function updateBells() {
+        document.querySelectorAll(".notif-bell").forEach((bell) => {
+            bell.classList.toggle("has-unread", notif.unread > 0);
+            const badge = bell.querySelector(".notif-badge");
+            badge.hidden = !notif.unread;
+            badge.textContent = notif.unread > 99 ? "99+" : String(notif.unread);
+        });
+    }
+
+    function timeAgo(v) {
+        const min = Math.round((Date.now() - new Date(v).getTime()) / 60000);
+        if (min < 1) return "agora";
+        if (min < 60) return `há ${min} min`;
+        if (min < 24 * 60) return `há ${Math.round(min / 60)} h`;
+        return fmtDate(v);
+    }
+
+    function applyNotifications(data, announce) {
+        const previousNewest = notif.newestId;
+        notif.unread = data.unread;
+        notif.items = data.items || [];
+        const newest = notif.items.length ? notif.items[0].id : 0;
+        if (previousNewest === null) {
+            // Primeira carga da página: um aviso-resumo em vez de um toast por item antigo
+            if (announce && notif.unread) showToast(`🔔 Você tem ${notif.unread} notificação(ões) não lida(s).`);
+        } else if (announce) {
+            notif.items.filter((n) => n.id > previousNewest && !n.read_at).slice(0, 3).reverse()
+                .forEach((n) => showToast(`${NOTIF_ICONS[n.kind] || "🔔"} ${n.title}`));
+        }
+        notif.newestId = Math.max(newest, previousNewest || 0);
+        updateBells();
+        if (!$("notifPanel").hidden) renderNotifPanel();
+    }
+
+    async function loadNotifications(announce = true) {
+        if (!OntoGov.auth.user) return;
+        try {
+            applyNotifications(await api("GET", "/api/notifications"), announce);
+        } catch (_) { /* 401 já leva ao login; falha de rede: tenta de novo no próximo ciclo */ }
+    }
+
+    function renderNotifPanel() {
+        const panel = $("notifPanel");
+        const items = notif.items.map((n) => `
+              <button class="notif-item${n.read_at ? "" : " unread"}" data-notif="${n.id}" type="button">
+                <span class="notif-icon">${NOTIF_ICONS[n.kind] || "🔔"}</span>
+                <span class="notif-text">
+                  <span class="notif-title">${esc(n.title)}</span>
+                  ${n.body ? `<span class="notif-body">${esc(n.body)}</span>` : ""}
+                  <span class="notif-meta">${timeAgo(n.created_at)}${n.proposal_status ? ` · ${statusChip(n.proposal_status)}` : ""}</span>
+                </span>
+              </button>`).join("");
+        panel.innerHTML = `
+          <div class="notif-head">
+            <strong>🔔 Notificações</strong>
+            ${notif.unread ? `<button class="btn btn-sm" id="notifReadAll" type="button">Marcar todas como lidas</button>` : ""}
+          </div>
+          <div class="notif-list">${items || `<div class="notif-empty">Nenhuma notificação por enquanto.</div>`}</div>`;
+        const readAll = $("notifReadAll");
+        if (readAll) readAll.onclick = async () => applyNotifications(await api("POST", "/api/notifications/read-all"), false);
+        panel.querySelectorAll("[data-notif]").forEach((el) => (el.onclick = () => openNotification(+el.dataset.notif)));
+    }
+
+    async function openNotification(id) {
+        const n = notif.items.find((x) => x.id === id);
+        if (!n) return;
+        if (!n.read_at) {
+            try {
+                applyNotifications(await api("POST", `/api/notifications/${id}/read`), false);
+            } catch (_) { /* segue para a solicitação mesmo assim */ }
+        }
+        closeNotifPanel();
+        if (n.proposal_id) openGov("solicitacoes", { proposalId: n.proposal_id });
+        else openGov("agente");
+    }
+
+    function positionNotifPanel() {
+        const panel = $("notifPanel");
+        if (!notif.anchor || panel.hidden) return;
+        const r = notif.anchor.getBoundingClientRect();
+        panel.style.top = `${Math.round(r.bottom + 6)}px`;
+        panel.style.right = `${Math.max(8, Math.round(window.innerWidth - r.right))}px`;
+    }
+
+    function toggleNotifPanel(anchor) {
+        const panel = $("notifPanel");
+        if (!panel.hidden && notif.anchor === anchor) return closeNotifPanel();
+        notif.anchor = anchor;
+        panel.hidden = false;
+        renderNotifPanel();
+        positionNotifPanel();
+        loadNotifications(false);
+    }
+
+    function closeNotifPanel() {
+        $("notifPanel").hidden = true;
     }
 
     // ------------------------------------------------------------------
@@ -1181,10 +1298,16 @@
         $("btnOpenGov").onclick = () => openGov(state.tab);
         $("btnCloseGov").onclick = closeGov;
         $("btnGovLogout").onclick = logout;
+        $("btnGovNotif").onclick = (e) => toggleNotifPanel(e.currentTarget);
+        document.addEventListener("click", (e) => {
+            if (!e.target.closest("#notifPanel") && !e.target.closest(".notif-bell")) closeNotifPanel();
+        });
+        window.addEventListener("resize", positionNotifPanel);
         document.querySelectorAll("[data-gov-tab]").forEach((b) => (b.onclick = () => openGov(b.dataset.govTab)));
         document.addEventListener("keydown", (e) => {
             if (e.key !== "Escape") return;
-            if ($("govPromptModal").classList.contains("open")) $("govPromptCancel").click();
+            if (!$("notifPanel").hidden) closeNotifPanel();
+            else if ($("govPromptModal").classList.contains("open")) $("govPromptCancel").click();
             else if ($("govModal").classList.contains("open")) closeGov();
         });
     }
@@ -1193,5 +1316,9 @@
         bind();
         renderAuthArea();
         refreshAuth();
+        // Notificações: carga inicial, a cada 10 s com a aba visível e ao voltar para a aba
+        ensureMeta().catch(() => {}).finally(() => loadNotifications());
+        setInterval(() => { if (!document.hidden) loadNotifications(); }, NOTIF_POLL_MS);
+        document.addEventListener("visibilitychange", () => { if (!document.hidden) loadNotifications(); });
     });
 })();

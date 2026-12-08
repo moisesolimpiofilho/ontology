@@ -3,7 +3,7 @@ import os
 from flask import Blueprint, Response, current_app, jsonify, request
 
 import extensions
-from services import auth, cdl, events, governance, llm_agent, workflow
+from services import auth, cdl, events, governance, llm_agent, notifications, workflow
 from services.auth import current_user, require_permission
 from services.governance import GovernanceError
 from services.llm_agent import AgentError, AgentNotConfigured
@@ -73,6 +73,27 @@ def agent_job(job_id):
     job = governance.get_job(job_id)
     job.get("input", {}).pop("text", None)  # o texto pode ser grande: não volta na consulta
     return jsonify(job)
+
+
+# ---------------------------------------------------------------------------
+# Notificações do usuário logado (cada um só vê e marca as próprias)
+# ---------------------------------------------------------------------------
+@gov_bp.get("/notifications")
+def my_notifications():
+    limit = min(max(request.args.get("limit", 30, type=int), 1), 100)
+    return jsonify(notifications.list_for(current_user()["id"], limit))
+
+
+@gov_bp.post("/notifications/<int:nid>/read")
+def read_notification(nid):
+    notifications.mark_read(current_user()["id"], nid)
+    return jsonify(notifications.list_for(current_user()["id"]))
+
+
+@gov_bp.post("/notifications/read-all")
+def read_all_notifications():
+    notifications.mark_read(current_user()["id"])
+    return jsonify(notifications.list_for(current_user()["id"]))
 
 
 @gov_bp.get("/governance/sops")

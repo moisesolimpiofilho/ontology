@@ -403,6 +403,7 @@
           <div class="gov-sub" id="govSubtitle"></div>
         </div>
         <div class="gov-head-actions">
+          <button class="btn btn-sm notif-bell" id="btnGovNotif" type="button" title="Notificações">🔔<span class="notif-badge" hidden></span></button>
           <button class="btn btn-sm" id="btnGovLogout" hidden>↩ Sair</button>
           <button class="btn btn-sm" id="btnCloseGov">✕ Fechar</button>
         </div>
@@ -438,6 +439,9 @@
       </div>
     </div>
   </div>
+
+  <!-- Notificações: aberto pelo sino da barra superior ou do painel de Governança -->
+  <div class="notif-panel" id="notifPanel" hidden></div>
 
   <div class="toast-container" id="toastContainer"></div>
 

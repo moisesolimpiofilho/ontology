@@ -56,6 +56,24 @@ docker exec -it flask_app flask --app app create-user maria especialista --name 
 5. **Evento → agente LLM**: a aprovação emite `proposta.aprovada` na mensageria (Redis Streams). O **agente de publicação** consome o evento, reverifica com o raciocinador, calcula a versão e escreve as notas de versão com o Claude (sem chave de API, gera as notas a partir do diff).
 6. **Publicação** (Engenheiro): revisa/edita as notas do pacote e publica: preenche `owl:versionInfo`, `owl:versionIRI`, `owl:priorVersion` e `dcterms:license`, faz merge + tag `vX.Y.Z`, registra o Version Log (inclusive as inferências materializadas), gera a documentação e atualiza Mongo e Neo4j.
 
+### 🔔 Notificações
+
+Toda passagem de bola entre os papéis avisa quem precisa agir, pelo sino ao lado do nome (também no cabeçalho da Governança). O aviso aparece sozinho em até 10 s, sem recarregar a página, e o clique abre a solicitação.
+
+| Quando | Quem é avisado |
+|---|---|
+| Nova solicitação (inclusive a gerada pelo Agente LLM) | Especialistas de Domínio |
+| Especialista assume a solicitação | Quem pediu |
+| Ajustes submetidos e verificação automática ok (**aguardando validação**) | Engenheiros de Conhecimento |
+| Engenheiro solicita ajustes / corrige triplas | Especialista responsável |
+| Aprovada / rejeitada | Especialista responsável e quem pediu |
+| Agente preparou o pacote (**pronta para publicar**) ou falhou | Engenheiros de Conhecimento |
+| Nova versão publicada | Especialista responsável, quem pediu e quem aprovou |
+| Comentário | Participantes da solicitação e quem já comentou |
+| Resultado da ingestão do Agente LLM | Quem disparou |
+
+Quem executou a ação nunca recebe o próprio aviso. As notificações são gravadas na mesma transação da mudança de status (`services/notifications.py`).
+
 A mensageria usa o padrão **outbox transacional**: o evento é gravado no Postgres na mesma transação da mudança e depois publicado no Redis; se o Redis estiver fora, ele é reenviado quando voltar. Acompanhe tudo em **🏛️ Governança → 📡 Eventos e agentes** ou com `docker logs -f agentes_llm`.
 
 Os procedimentos operacionais (SOP-01 a 04) e as instruções de trabalho (WIN-01 a 04) estão em [`web/docs/governanca/`](web/docs/governanca/) e na aba **Procedimentos** do painel.
@@ -95,6 +113,7 @@ Todas as rotas exigem sessão de login, exceto `GET /login` e `POST /api/auth/lo
 | `POST /api/proposals/<id>/actions/<ação>` | `iniciar_analise`, `submeter`, `aprovar`, `rejeitar`, `solicitar_ajustes`, `reprocessar_preparacao`, `publicar` (aceita `release_notes` revisadas), `reabrir_base_atual`. |
 | `POST /api/agent/run` | Enfileira uma ingestão para o agente de Ontology Learning (responde 202 com o trabalho). |
 | `GET /api/agent/jobs/<id>` | Situação de um trabalho dos agentes. |
+| `GET /api/notifications`, `POST /api/notifications/<id>/read`, `POST /api/notifications/read-all` | Notificações do usuário logado (lista, não lidas, marcar como lida). |
 | `GET /api/governance/events` | Mensageria: stream, agentes (consumer groups), eventos recentes e trabalhos. |
 
 ## 🧪 Testes
@@ -105,6 +124,9 @@ docker exec flask_app sh -c "pip install -q -r requirements-dev.txt && python -m
 
 # fluxo ponta a ponta contra a API em execução (cria dados de teste)
 docker exec flask_app python tests/e2e_governance.py
+
+# notificações entre os papéis (usa as contas pessoa.*)
+docker exec flask_app python tests/e2e_notifications.py
 
 # o serviço de agentes não tem hot reload: após mudar o código dele
 docker compose restart agentes
