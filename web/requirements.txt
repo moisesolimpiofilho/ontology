@@ -6,4 +6,5 @@ psycopg2-binary==2.9.13
 pymongo==4.20.2
 owlready2==0.51
 anthropic==2.14.0
+openai==3.66.0
 redis==5.2.1

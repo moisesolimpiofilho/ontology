@@ -1,17 +1,17 @@
 """Agente LLM de Ontology Learning (PocGov seção 1.4).
 
-Pipeline: ingestão do texto -> extração de candidatos com Claude (saída estruturada) ->
+Pipeline: ingestão do texto -> extração de candidatos pelo LLM (saída estruturada; provedor
+configurável em services/llm_provider.py: Gemini, OpenAI/compatíveis ou Claude) ->
 filtragem por similaridade vetorial -> anotações FAIR -> proposta (issue) aberta pelo agente.
 O agente nunca altera a versão oficial: só propõe.
 """
-import json
 import re
 import unicodedata
 
-import anthropic
 from rdflib import URIRef
 from rdflib.namespace import OWL, RDF, RDFS
 
+from services import llm_provider
 from services.semantics import parse_owl
 from services.similarity import filter_candidates
 
@@ -58,7 +58,19 @@ Regras:
 
 
 def is_configured(config):
-    return bool(config.get("ANTHROPIC_API_KEY"))
+    return llm_provider.is_configured(config)
+
+
+def _complete(config, system, prompt, schema, schema_name, client, refusal_message):
+    """Chama o provedor configurado e traduz os erros para os do agente."""
+    try:
+        return llm_provider.complete_json(config, system, prompt, schema, schema_name, client=client)
+    except llm_provider.LLMRefused as exc:
+        raise AgentError(refusal_message) from exc
+    except llm_provider.LLMError as exc:
+        if str(exc) == llm_provider.NOT_CONFIGURED:
+            raise AgentNotConfigured(str(exc)) from exc
+        raise AgentError(str(exc)) from exc
 
 
 def _ident(text, upper_first):
@@ -126,7 +138,7 @@ def _normalize_candidates(data, source):
 
 def generate_candidates(config, ontology, current_content, text, source, max_candidates=20, client=None):
     if not is_configured(config) and client is None:
-        raise AgentNotConfigured("Agente LLM desativado: defina ANTHROPIC_API_KEY no .env.")
+        raise AgentNotConfigured(llm_provider.NOT_CONFIGURED)
     text = (text or "").strip()
     if not text:
         raise AgentError("Informe o texto do domínio para a ingestão.")
@@ -145,49 +157,18 @@ def generate_candidates(config, ontology, current_content, text, source, max_can
         f"<texto>\n{text}\n</texto>"
     )
 
-    client = client or anthropic.Anthropic(api_key=config["ANTHROPIC_API_KEY"])
-    try:
-        response = client.beta.messages.create(
-            model=config.get("LLM_MODEL", "claude-opus-5-5"),
-            max_tokens=16000,
-            betas=["server-side-fallback-2026-07-01"],
-            fallbacks="default",
-            output_config={
-                "effort": config.get("LLM_EFFORT", "high"),
-                "format": {"type": "json_schema", "schema": CANDIDATES_SCHEMA},
-            },
-            system=SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": prompt}],
-        )
-    except anthropic.AuthenticationError as exc:
-        raise AgentError("Chave da API Anthropic inválida.") from exc
-    except anthropic.RateLimitError as exc:
-        raise AgentError("Limite de requisições da API atingido; tente novamente em instantes.") from exc
-    except anthropic.APIStatusError as exc:
-        raise AgentError(f"Erro da API Anthropic ({exc.status_code}): {exc.message}") from exc
-    except anthropic.APIConnectionError as exc:
-        raise AgentError("Não foi possível conectar à API Anthropic.") from exc
-
-    if response.stop_reason == "refusal":
-        raise AgentError("O modelo recusou processar este texto.")
-    if response.stop_reason == "max_tokens":
-        raise AgentError("A resposta do modelo foi truncada; reduza o texto ou o número de candidatos.")
-    raw = next((b.text for b in response.content if b.type == "text"), "")
-    try:
-        data = json.loads(raw)
-    except json.JSONDecodeError as exc:
-        raise AgentError("Resposta do modelo não é um JSON válido.") from exc
+    result = _complete(config, SYSTEM_PROMPT, prompt, CANDIDATES_SCHEMA, "candidatos", client,
+                       "O modelo recusou processar este texto.")
+    data = result["data"]
 
     candidates = _normalize_candidates(data, source)[:max_candidates]
     kept, rejected = filter_candidates(candidates, existing, config.get("LLM_SIMILARITY_THRESHOLD", 0.82))
-    usage = getattr(response, "usage", None)
     return {
         "candidates": kept,
         "filtered_out": rejected,
-        "model": getattr(response, "model", config.get("LLM_MODEL")),
-        "request_id": getattr(response, "_request_id", None),
-        "usage": {"input_tokens": getattr(usage, "input_tokens", None),
-                  "output_tokens": getattr(usage, "output_tokens", None)},
+        "model": result["model"],
+        "request_id": result["request_id"],
+        "usage": result["usage"],
         "raw": data,
     }
 
@@ -248,7 +229,7 @@ def release_notes_markdown(notes, version, impact):
 
 def generate_release_notes(config, ontology, proposal, diff, current_version, new_version, client=None):
     if not is_configured(config) and client is None:
-        raise AgentNotConfigured("Agente LLM desativado: defina ANTHROPIC_API_KEY no .env.")
+        raise AgentNotConfigured(llm_provider.NOT_CONFIGURED)
     prompt = (
         f"Ontologia: {ontology['name']} <{ontology['iri']}>\n"
         f"Versão atual: {current_version} → nova versão: {new_version} (impacto {diff['impact']})\n"
@@ -258,43 +239,12 @@ def generate_release_notes(config, ontology, proposal, diff, current_version, ne
         f"Descrição: {proposal['description']}\nJustificativa: {proposal['justification']}\n\n"
         f"Diff aprovado (triplas em N3):\n{_diff_for_prompt(diff)}"
     )
-    client = client or anthropic.Anthropic(api_key=config["ANTHROPIC_API_KEY"])
-    try:
-        response = client.beta.messages.create(
-            model=config.get("LLM_MODEL", "claude-opus-5-5"),
-            max_tokens=16000,
-            betas=["server-side-fallback-2026-07-01"],
-            fallbacks="default",
-            output_config={
-                "effort": config.get("LLM_EFFORT", "high"),
-                "format": {"type": "json_schema", "schema": RELEASE_NOTES_SCHEMA},
-            },
-            system=RELEASE_SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": prompt}],
-        )
-    except anthropic.AuthenticationError as exc:
-        raise AgentError("Chave da API Anthropic inválida.") from exc
-    except anthropic.RateLimitError as exc:
-        raise AgentError("Limite de requisições da API atingido; tente novamente em instantes.") from exc
-    except anthropic.APIStatusError as exc:
-        raise AgentError(f"Erro da API Anthropic ({exc.status_code}): {exc.message}") from exc
-    except anthropic.APIConnectionError as exc:
-        raise AgentError("Não foi possível conectar à API Anthropic.") from exc
-
-    if response.stop_reason == "refusal":
-        raise AgentError("O modelo recusou gerar as notas de versão.")
-    if response.stop_reason == "max_tokens":
-        raise AgentError("A resposta do modelo foi truncada.")
-    raw = next((b.text for b in response.content if b.type == "text"), "")
-    try:
-        notes = json.loads(raw)
-    except json.JSONDecodeError as exc:
-        raise AgentError("Resposta do modelo não é um JSON válido.") from exc
-    usage = getattr(response, "usage", None)
+    result = _complete(config, RELEASE_SYSTEM_PROMPT, prompt, RELEASE_NOTES_SCHEMA, "notas_de_versao", client,
+                       "O modelo recusou gerar as notas de versão.")
+    notes = result["data"]
     return {
         "notes": notes,
         "markdown": release_notes_markdown(notes, new_version, diff["impact"]),
-        "model": getattr(response, "model", config.get("LLM_MODEL")),
-        "usage": {"input_tokens": getattr(usage, "input_tokens", None),
-                  "output_tokens": getattr(usage, "output_tokens", None)},
+        "model": result["model"],
+        "usage": result["usage"],
     }

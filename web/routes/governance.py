@@ -3,7 +3,7 @@ import os
 from flask import Blueprint, Response, current_app, jsonify, request
 
 import extensions
-from services import auth, cdl, events, governance, llm_agent, notifications, workflow
+from services import auth, cdl, events, governance, llm_agent, llm_provider, notifications, workflow
 from services.auth import current_user, require_permission
 from services.governance import GovernanceError
 from services.llm_agent import AgentError, AgentNotConfigured
@@ -48,6 +48,7 @@ def meta():
         "permissions": {k: sorted(v) for k, v in auth.PERMISSIONS.items()},
         "licenses": {"CC-BY-4.0": "CC BY 4.0 (padrão)", "CC0-1.0": "CC0 1.0"},
         "agent_enabled": llm_agent.is_configured(current_app.config),
+        "agent_llm": llm_provider.describe(current_app.config),
         "builder_role": auth.BUILDER_ROLE,
         "validator_role": auth.VALIDATOR_ROLE,
     })

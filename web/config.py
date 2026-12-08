@@ -26,10 +26,13 @@ class Config:
     # Raciocinador
     REASONER_TIMEOUT = int(os.getenv("REASONER_TIMEOUT", "120"))
 
-    # Agente LLM
-    ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
-    LLM_MODEL = os.getenv("LLM_MODEL", "claude-opus-5-5")
-    LLM_EFFORT = os.getenv("LLM_EFFORT", "high")
+    # Agente LLM: provedor configurável (services/llm_provider.py). Padrão: Google Gemini.
+    LLM_PROVIDER = os.getenv("LLM_PROVIDER", "gemini")      # gemini | openai | anthropic
+    LLM_API_KEY = os.getenv("LLM_API_KEY", "")
+    LLM_BASE_URL = os.getenv("LLM_BASE_URL", "")            # vazio: endereço padrão do provedor
+    LLM_MODEL = os.getenv("LLM_MODEL", "")                  # vazio: modelo padrão do provedor
+    ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")  # compatibilidade com o .env antigo
+    LLM_EFFORT = os.getenv("LLM_EFFORT", "high")            # só Anthropic
     LLM_MAX_INPUT_CHARS = int(os.getenv("LLM_MAX_INPUT_CHARS", "60000"))
     LLM_SIMILARITY_THRESHOLD = float(os.getenv("LLM_SIMILARITY_THRESHOLD", "0.82"))
 

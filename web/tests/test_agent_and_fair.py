@@ -59,7 +59,8 @@ class FakeClient:
             usage=SimpleNamespace(input_tokens=100, output_tokens=50))
 
 
-CONFIG = {"ANTHROPIC_API_KEY": "", "LLM_MODEL": "claude-opus-5-5", "LLM_EFFORT": "high",
+# Estes testes simulam o SDK da Anthropic; o modo compatível com a OpenAI (Gemini) está em test_llm_provider.py
+CONFIG = {"LLM_PROVIDER": "anthropic", "LLM_API_KEY": "", "ANTHROPIC_API_KEY": "", "LLM_MODEL": "claude-opus-5-5", "LLM_EFFORT": "high",
           "LLM_MAX_INPUT_CHARS": 1000, "LLM_SIMILARITY_THRESHOLD": 0.82}
 ONTO = {"name": "Aula", "iri": "http://example.org/aula"}
 PAYLOAD = {

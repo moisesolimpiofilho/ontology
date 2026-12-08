@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 
 from flask import current_app
 
-from services import auth, db, events, llm_agent, notifications, workflow
+from services import auth, db, events, llm_agent, llm_provider, notifications, workflow
 from services import database as projections
 from services.auth import BUILDER_ROLE, VALIDATOR_ROLE
 from services.db import Json
@@ -746,7 +746,7 @@ def request_ingestion(user, ontology_id, text, source, max_candidates=20):
     """
     config = current_app.config
     if not llm_agent.is_configured(config):
-        raise llm_agent.AgentNotConfigured("Agente LLM desativado: defina ANTHROPIC_API_KEY no .env.")
+        raise llm_agent.AgentNotConfigured(llm_provider.NOT_CONFIGURED)
     ontology = get_ontology(ontology_id)
     text = (text or "").strip()
     if not text:
@@ -812,7 +812,7 @@ def prepare_publication(job_id):
     """Executado pelo agente de publicação ao consumir `proposta.aprovada`.
 
     Monta o pacote de publicação: reverifica a cópia aprovada com o raciocinador, calcula o
-    impacto e a versão, e pede ao Claude as notas de versão e as orientações aos consumidores.
+    impacto e a versão, e pede ao LLM configurado as notas de versão e as orientações aos consumidores.
     O humano (Engenheiro) revisa o pacote e publica.
     """
     if not _claim_job(job_id):
@@ -868,7 +868,7 @@ def prepare_publication(job_id):
             except llm_agent.AgentError as exc:
                 llm_note = f"Notas por LLM indisponíveis: {exc}"
         else:
-            llm_note = "Agente LLM sem ANTHROPIC_API_KEY: notas de versão geradas sem LLM."
+            llm_note = "Agente LLM sem LLM_API_KEY: notas de versão geradas sem LLM."
         if notes:
             pkg.update({"release_notes": notes["notes"], "release_notes_md": notes["markdown"],
                         "model": notes["model"], "usage": notes["usage"]})

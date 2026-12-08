@@ -89,10 +89,13 @@ services:
       # Senha das contas padrão pessoa.especialista, pessoa.engenheiro e pessoa.stakeholder
       - DEFAULT_USERS_PASSWORD=${DEFAULT_USERS_PASSWORD-Sardinha123!}
       - REPOS_DIR=/data/repos
-      # Agentes LLM (Claude). Sem chave: Ontology Learning desativado e o agente de publicação
-      # prepara o pacote sem as notas de versão geradas por LLM.
+      # Agentes LLM (provedor configurável: gemini | openai | anthropic). Sem chave: Ontology Learning
+      # desativado e o agente de publicação prepara o pacote sem as notas de versão geradas por LLM.
+      - LLM_PROVIDER=${LLM_PROVIDER:-gemini}
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - LLM_BASE_URL=${LLM_BASE_URL:-}
+      - LLM_MODEL=${LLM_MODEL:-}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
-      - LLM_MODEL=${LLM_MODEL:-claude-opus-5-5}
       - LLM_EFFORT=${LLM_EFFORT:-high}
       - REASONER_TIMEOUT=${REASONER_TIMEOUT:-120}
       - REDIS_URL=redis://redis:6379/0

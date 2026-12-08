@@ -1,4 +1,4 @@
-"""Executa o pipeline do Agente LLM com um cliente Claude simulado (sem custo de API).
+"""Executa o pipeline do Agente LLM com um cliente simulado (sem custo de API).
 
 Uso (dentro do container): python tests/simulate_agent_run.py <ontology_id>
 Abre uma solicitação real com origem automática, como o agente faria.
@@ -19,7 +19,7 @@ real = llm_agent.generate_candidates
 
 def simulated(config, *args, **kwargs):
     kwargs["client"] = FakeClient(PAYLOAD)
-    return real({**config, "ANTHROPIC_API_KEY": "simulado"}, *args, **kwargs)
+    return real({**config, "LLM_PROVIDER": "anthropic", "LLM_API_KEY": "simulado"}, *args, **kwargs)
 
 
 governance.llm_agent.generate_candidates = simulated

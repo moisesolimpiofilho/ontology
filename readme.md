@@ -53,7 +53,7 @@ docker exec -it flask_app flask --app app create-user maria especialista --name 
 2. **Ajustes** (Especialista de Domínio): *Em análise*; a versão oficial vira a base e a cópia de trabalho fica no branch Git `proposta/<id>`. O Especialista abre a cópia no editor 3D, ajusta e salva (cada salvamento é um commit).
 3. **Verificação automática** ao submeter: raciocinador **HermiT** (OWL 2 DL, cobre SHOIN(D)), metadados **FAIR** (`rdfs:label`, `rdfs:comment`, `dcterms:source`, `dcterms:creator`) nos elementos novos/alterados e **diff semântico** com o impacto (major/minor/patch). Resultado: *Em validação* ou *Inconsistente*.
 4. **Aprovação** (Engenheiro de Conhecimento): revisa no editor com o diff destacado e aprova, rejeita (com justificativa) ou solicita ajustes. Quem pediu ou fez os ajustes não aprova a própria proposta.
-5. **Evento → agente LLM**: a aprovação emite `proposta.aprovada` na mensageria (Redis Streams). O **agente de publicação** consome o evento, reverifica com o raciocinador, calcula a versão e escreve as notas de versão com o Claude (sem chave de API, gera as notas a partir do diff).
+5. **Evento → agente LLM**: a aprovação emite `proposta.aprovada` na mensageria (Redis Streams). O **agente de publicação** consome o evento, reverifica com o raciocinador, calcula a versão e escreve as notas de versão com o LLM configurado (sem chave de API, gera as notas a partir do diff).
 6. **Publicação** (Engenheiro): revisa/edita as notas do pacote e publica: preenche `owl:versionInfo`, `owl:versionIRI`, `owl:priorVersion` e `dcterms:license`, faz merge + tag `vX.Y.Z`, registra o Version Log (inclusive as inferências materializadas), gera a documentação e atualiza Mongo e Neo4j.
 
 ### 🔔 Notificações
@@ -87,14 +87,44 @@ Copie `.env.example` para `.env` para trocar os padrões de desenvolvimento (o `
 | `SECRET_KEY` | Assina o cookie de sessão do login. Com `FLASK_DEBUG=0` o app **não sobe** com a chave padrão do repositório nem com chave de menos de 32 caracteres (quem conhece a chave forja uma sessão sem senha). Gere uma com `python -c "import secrets; print(secrets.token_hex(32))"`. |
 | `SEED_PASSWORD` | Senha das contas de demonstração criadas no primeiro boot. |
 | `DEFAULT_USERS_PASSWORD` | Senha das contas padrão `pessoa.*` (padrão `Sardinha123!`; vazio desativa). |
-| `ANTHROPIC_API_KEY` | Liga os agentes LLM (Claude). Vazia: a ingestão (Ontology Learning) fica desativada e o agente de publicação gera as notas sem LLM; o resto funciona. |
-| `LLM_MODEL` / `LLM_EFFORT` | Modelo (padrão `claude-opus-5-5`) e esforço do agente. |
+| `LLM_PROVIDER` | Provedor dos agentes LLM: `gemini` (padrão), `openai` (GPT ou compatíveis) ou `anthropic` (Claude). Veja abaixo. |
+| `LLM_API_KEY` | Chave do provedor. Vazia: a ingestão (Ontology Learning) fica desativada e o agente de publicação gera as notas sem LLM; o resto funciona. |
+| `LLM_MODEL` / `LLM_BASE_URL` | Vazios usam o padrão do provedor (Gemini: `gemini-flash-latest`). Obrigatórios com `openai` fora da OpenAI. |
+| `ANTHROPIC_API_KEY` / `LLM_EFFORT` | Só com `LLM_PROVIDER=anthropic` (a chave antiga continua valendo). |
 | `REASONER_TIMEOUT` | Tempo máximo do HermiT por verificação (padrão 120 s). |
 | `NEO4J_PASSWORD`, `POSTGRES_PASSWORD`, `MONGO_PASSWORD` | Senhas dos bancos. |
 | `FLASK_DEBUG` | `1` (padrão) liga o hot reload; o código de `web/` é montado no container. Use `0` fora do ambiente local (exige `SECRET_KEY` própria). |
 | `MAX_UPLOAD_MB` | Limite das requisições (padrão 10 MB). |
 
 Todas as portas são publicadas apenas em `127.0.0.1`.
+
+### 🤖 Chave do Agente LLM
+
+O agente só precisa de um modelo que devolva JSON; o provedor é escolhido no `.env` (`web/services/llm_provider.py`).
+
+**Google Gemini (padrão, gratuito):**
+
+1. Entre em https://aistudio.google.com/apikey com uma conta Google e clique em **Create API key**.
+2. No `.env` da raiz do projeto:
+   ```env
+   LLM_PROVIDER=gemini
+   LLM_API_KEY=cole-a-chave-aqui
+   ```
+3. Recrie os containers: `docker compose up -d` (o `.env` só é lido na criação).
+4. Na aba **Agente LLM** da Governança deve aparecer *Google Gemini · gemini-flash-latest*.
+
+O plano gratuito tem limite de requisições por minuto e por dia; ao estourar, o agente mostra o aviso e basta tentar de novo depois. No plano gratuito o Google pode usar o conteúdo enviado para melhorar os modelos: não mande dados sigilosos.
+
+**Outros provedores** (todos pelo modo compatível com a OpenAI, `LLM_PROVIDER=openai`):
+
+| Provedor | `LLM_BASE_URL` | `LLM_MODEL` (exemplo) |
+|---|---|---|
+| OpenAI (GPT, pago) | vazio | `gpt-4o-mini` |
+| Groq (gratuito com limite) | `https://api.groq.com/openai/v1` | `llama-3.3-70b-versatile` |
+| OpenRouter (modelos `:free`) | `https://openrouter.ai/api/v1` | um modelo terminado em `:free` |
+| Ollama (local, sem chave) | `http://host.docker.internal:11434/v1` | `llama3.1` (use qualquer texto em `LLM_API_KEY`) |
+
+Com Claude: `LLM_PROVIDER=anthropic` e a chave em `LLM_API_KEY`.
 
 ## 🔌 API (resumo)
 

@@ -1127,11 +1127,13 @@
     async function renderAgentTab(body) {
         const enabled = OntoGov.meta.agent_enabled;
         const allowed = can("executar_agente");
+        const llm = OntoGov.meta.agent_llm || {};
+        const llmName = llm.model ? `${llm.label} · ${llm.model}` : (llm.label || "LLM");
         body.innerHTML = `
-          <p class="gov-hint">Pipeline de Ontology Learning: o agente (Claude) lê o texto do domínio, propõe classes, relações e
+          <p class="gov-hint">Pipeline de Ontology Learning: o agente (<strong>${esc(llmName)}</strong>) lê o texto do domínio, propõe classes, relações e
             atributos com definição e evidência, descarta duplicatas por <strong>similaridade vetorial</strong>, anexa as anotações
             FAIR e <strong>abre automaticamente uma solicitação</strong>. Ele nunca altera a versão oficial (SOP-02).</p>
-          ${!enabled ? `<div class="gov-warn">Agente desativado: defina <code>ANTHROPIC_API_KEY</code> no arquivo <code>.env</code> e reinicie o container.</div>` : ""}
+          ${!enabled ? `<div class="gov-warn">Agente desativado: defina <code>LLM_API_KEY</code> no arquivo <code>.env</code> (provedor ${esc(llm.label || "Gemini")}) e reinicie os containers.</div>` : ""}
           ${!allowed ? `<div class="gov-warn">Só o Engenheiro de Conhecimento dispara a ingestão do agente.</div>` : ""}
           <div class="gov-card">
             <div class="gov-grid">
@@ -1163,7 +1165,7 @@
                     ontology_id: +$("agOnto").value, source: $("agSource").value, text: $("agText").value,
                     max_candidates: +$("agMax").value || 15
                 });
-                const labels = { na_fila: "📨 Na fila da mensageria", processando: "🤖 Agente processando (Claude)…" };
+                const labels = { na_fila: "📨 Na fila da mensageria", processando: `🤖 Agente processando (${llmName})…` };
                 while (job.status === "na_fila" || job.status === "processando") {
                     out.innerHTML = `<div class="report">${labels[job.status]} — trabalho #${job.id}</div>`;
                     btn.textContent = labels[job.status];

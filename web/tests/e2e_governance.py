@@ -230,7 +230,7 @@ check("todos os eventos publicados no stream", all(e["published_at"] for e in bu
 check("trabalhos do agente de publicação concluídos",
       any(j["kind"] == "preparar_publicacao" and j["status"] == "concluido" for j in bus["jobs"]))
 s, res = eng.call("POST", "/api/agent/run", {"ontology_id": oid, "text": "texto", "source": "s"})
-check("ingestão sem ANTHROPIC_API_KEY -> 503 (ou 202 com chave)", s in (503, 202), res)
+check("ingestão sem LLM_API_KEY -> 503 (ou 202 com chave)", s in (503, 202), res)
 
 # --- histórico ----------------------------------------------------------------
 s, res = stk.call("POST", f"/api/ontologies/{oid}/cdl", {"query": "HISTORY Professor"})
