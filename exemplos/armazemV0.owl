@@ -1,0 +1,606 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rdf:RDF
+  xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+  xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+  xmlns:owl="http://www.w3.org/2002/07/owl#"
+  xmlns:dcterms="http://purl.org/dc/terms/"
+  xmlns:skos="http://www.w3.org/2004/02/skos/core#"
+>
+  <owl:ObjectProperty rdf:about="http://example.org/armazem#ajustaLote">
+    <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+    <rdfs:domain rdf:resource="http://example.org/armazem#AjusteEstoque"/>
+    <rdfs:range rdf:resource="http://example.org/armazem#Lote"/>
+    <rdfs:label xml:lang="pt">ajusta lote</rdfs:label>
+    <rdfs:comment xml:lang="pt">Lote cujo saldo é corrigido pelo ajuste.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:ObjectProperty>
+  <owl:Class rdf:about="http://example.org/armazem#Recebimento">
+    <rdfs:subClassOf rdf:resource="http://example.org/armazem#Movimentacao"/>
+    <rdfs:subClassOf>
+      <owl:Restriction rdf:nodeID="N7ed97f3d11a64f47a40286d41804833c">
+        <owl:onProperty rdf:resource="http://example.org/armazem#destino"/>
+        <owl:someValuesFrom>
+          <owl:Class rdf:nodeID="N7fc274936aa045548cbedd7cb1aff8f0">
+            <owl:unionOf rdf:parseType="Collection">
+              <rdf:Description rdf:about="http://example.org/armazem#ZonaRecebimento"/>
+              <rdf:Description rdf:about="http://example.org/armazem#ZonaQuarentena"/>
+            </owl:unionOf>
+          </owl:Class>
+        </owl:someValuesFrom>
+      </owl:Restriction>
+    </rdfs:subClassOf>
+    <rdfs:label xml:lang="pt">Recebimento</rdfs:label>
+    <rdfs:comment xml:lang="pt">Movimentação de entrada de mercadorias no armazém.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+    <owl:disjointWith rdf:resource="http://example.org/armazem#Expedicao"/>
+  </owl:Class>
+  <owl:AnnotationProperty rdf:about="http://purl.org/dc/terms/creator"/>
+  <owl:DatatypeProperty rdf:about="http://example.org/armazem#dataHora">
+    <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+    <rdfs:domain rdf:resource="http://example.org/armazem#EventoOperacional"/>
+    <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#dateTime"/>
+    <rdfs:label xml:lang="pt">data e hora</rdfs:label>
+    <rdfs:comment xml:lang="pt">Momento em que o evento operacional ocorreu.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:DatatypeProperty>
+  <owl:DatatypeProperty rdf:about="http://example.org/armazem#capacidadePesoKg">
+    <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+    <rdfs:domain rdf:resource="http://example.org/armazem#LocalizacaoFisica"/>
+    <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#decimal"/>
+    <rdfs:label xml:lang="pt">capacidade de peso (kg)</rdfs:label>
+    <rdfs:comment xml:lang="pt">Peso máximo suportado pela localização, em quilogramas.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:DatatypeProperty>
+  <owl:DatatypeProperty rdf:about="http://example.org/armazem#quantidadeAjustada">
+    <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+    <rdfs:domain rdf:resource="http://example.org/armazem#AjusteEstoque"/>
+    <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#decimal"/>
+    <rdfs:label xml:lang="pt">quantidade ajustada</rdfs:label>
+    <rdfs:comment xml:lang="pt">Diferença aplicada ao saldo (positiva ou negativa).</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:DatatypeProperty>
+  <owl:ObjectProperty rdf:about="http://example.org/armazem#contidaEm">
+    <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+    <rdfs:domain rdf:resource="http://example.org/armazem#UnidadeLogistica"/>
+    <rdfs:range rdf:resource="http://example.org/armazem#UnidadeLogistica"/>
+    <rdfs:label xml:lang="pt">contida em</rdfs:label>
+    <rdfs:comment xml:lang="pt">Unidade logística que contém outra (ex.: caixa sobre palete).</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:ObjectProperty>
+  <owl:ObjectProperty rdf:about="http://example.org/armazem#contemLote">
+    <rdfs:domain rdf:resource="http://example.org/armazem#UnidadeLogistica"/>
+    <rdfs:range rdf:resource="http://example.org/armazem#Lote"/>
+    <rdfs:label xml:lang="pt">contém lote</rdfs:label>
+    <rdfs:comment xml:lang="pt">Lote acondicionado na unidade logística.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:ObjectProperty>
+  <owl:Class rdf:about="http://example.org/armazem#CentroDeDistribuicao">
+    <rdfs:subClassOf rdf:resource="http://example.org/armazem#Instalacao"/>
+    <rdfs:label xml:lang="pt">Centro de Distribuição</rdfs:label>
+    <rdfs:comment xml:lang="pt">Instalação voltada ao fluxo de distribuição de mercadorias, com alto giro.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:Class>
+  <owl:ObjectProperty rdf:about="http://example.org/armazem#contemProduto">
+    <rdfs:domain rdf:resource="http://example.org/armazem#UnidadeLogistica"/>
+    <rdfs:range rdf:resource="http://example.org/armazem#Produto"/>
+    <rdfs:label xml:lang="pt">contém produto</rdfs:label>
+    <rdfs:comment xml:lang="pt">Produto acondicionado na unidade logística.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:ObjectProperty>
+  <owl:ObjectProperty rdf:about="http://example.org/armazem#ocorreEm">
+    <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+    <rdfs:domain rdf:resource="http://example.org/armazem#EventoOperacional"/>
+    <rdfs:range rdf:resource="http://example.org/armazem#Instalacao"/>
+    <rdfs:label xml:lang="pt">ocorre em</rdfs:label>
+    <rdfs:comment xml:lang="pt">Instalação onde o evento operacional acontece.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:ObjectProperty>
+  <owl:DatatypeProperty rdf:about="http://example.org/armazem#dataFabricacao">
+    <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+    <rdfs:domain rdf:resource="http://example.org/armazem#Lote"/>
+    <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#dateTime"/>
+    <rdfs:label xml:lang="pt">data de fabricação</rdfs:label>
+    <rdfs:comment xml:lang="pt">Data e hora de fabricação do lote.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:DatatypeProperty>
+  <owl:Ontology rdf:about="http://example.org/armazem">
+    <dcterms:title xml:lang="pt">Ontologia de Armazém (WMS)</dcterms:title>
+    <dcterms:description xml:lang="pt">Ontologia das entidades de um armazém: hierarquia espacial de localização física, itens e produtos e eventos operacionais.</dcterms:description>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <owl:versionInfo>0.1.0</owl:versionInfo>
+    <rdfs:label xml:lang="pt">Ontologia de Armazém</rdfs:label>
+    <rdfs:comment xml:lang="pt">Versão inicial (V0) da estrutura de entidades do armazém.</rdfs:comment>
+  </owl:Ontology>
+  <owl:DatatypeProperty rdf:about="http://example.org/armazem#numeroLote">
+    <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+    <rdfs:domain rdf:resource="http://example.org/armazem#Lote"/>
+    <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#string"/>
+    <rdfs:label xml:lang="pt">número do lote</rdfs:label>
+    <rdfs:comment xml:lang="pt">Identificador do lote atribuído pelo fabricante.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:DatatypeProperty>
+  <owl:DatatypeProperty rdf:about="http://example.org/armazem#dataValidade">
+    <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+    <rdfs:domain rdf:resource="http://example.org/armazem#Lote"/>
+    <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#dateTime"/>
+    <rdfs:label xml:lang="pt">data de validade</rdfs:label>
+    <rdfs:comment xml:lang="pt">Data e hora de vencimento do lote.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:DatatypeProperty>
+  <owl:AnnotationProperty rdf:about="http://purl.org/dc/terms/source"/>
+  <owl:DatatypeProperty rdf:about="http://example.org/armazem#codigoSKU">
+    <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+    <rdfs:domain rdf:resource="http://example.org/armazem#Produto"/>
+    <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#string"/>
+    <rdfs:label xml:lang="pt">código SKU</rdfs:label>
+    <rdfs:comment xml:lang="pt">Código da Unidade de Manutenção de Estoque.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:DatatypeProperty>
+  <owl:ObjectProperty rdf:about="http://example.org/armazem#contemLocal">
+    <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#TransitiveProperty"/>
+    <rdfs:domain rdf:resource="http://example.org/armazem#LocalizacaoFisica"/>
+    <rdfs:label xml:lang="pt">contém local</rdfs:label>
+    <rdfs:comment xml:lang="pt">Inversa de 'localizado em'.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+    <owl:inverseOf>
+      <owl:ObjectProperty rdf:about="http://example.org/armazem#localizadoEm">
+        <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#TransitiveProperty"/>
+        <rdfs:range rdf:resource="http://example.org/armazem#LocalizacaoFisica"/>
+        <rdfs:label xml:lang="pt">localizado em</rdfs:label>
+        <rdfs:comment xml:lang="pt">Relação espacial transitiva: a entidade fica dentro da localização.</rdfs:comment>
+        <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+        <dcterms:creator>Samuel Pedroso</dcterms:creator>
+      </owl:ObjectProperty>
+    </owl:inverseOf>
+  </owl:ObjectProperty>
+  <owl:DatatypeProperty rdf:about="http://example.org/armazem#descricao">
+    <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+    <rdfs:domain rdf:resource="http://example.org/armazem#Produto"/>
+    <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#string"/>
+    <rdfs:label xml:lang="pt">descrição</rdfs:label>
+    <rdfs:comment xml:lang="pt">Descrição comercial do produto.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:DatatypeProperty>
+  <owl:Class rdf:about="http://example.org/armazem#Armazem">
+    <rdfs:subClassOf rdf:resource="http://example.org/armazem#Instalacao"/>
+    <rdfs:label xml:lang="pt">Armazém</rdfs:label>
+    <rdfs:comment xml:lang="pt">Instalação voltada à guarda de mercadorias.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:Class>
+  <owl:DatatypeProperty rdf:about="http://example.org/armazem#codigoSSCC">
+    <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+    <rdfs:domain rdf:resource="http://example.org/armazem#UnidadeLogistica"/>
+    <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#string"/>
+    <rdfs:label xml:lang="pt">código SSCC</rdfs:label>
+    <rdfs:comment xml:lang="pt">Serial Shipping Container Code (GS1) da unidade logística.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:DatatypeProperty>
+  <owl:DatatypeProperty rdf:about="http://example.org/armazem#codigo">
+    <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+    <rdfs:domain rdf:resource="http://example.org/armazem#LocalizacaoFisica"/>
+    <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#string"/>
+    <rdfs:label xml:lang="pt">código</rdfs:label>
+    <rdfs:comment xml:lang="pt">Identificador de negócio da localização física.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:DatatypeProperty>
+  <owl:DatatypeProperty rdf:about="http://example.org/armazem#quantidade">
+    <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+    <rdfs:domain rdf:resource="http://example.org/armazem#UnidadeLogistica"/>
+    <rdfs:range rdf:resource="http://www.w3.org/2001/XMLSchema#decimal"/>
+    <rdfs:label xml:lang="pt">quantidade</rdfs:label>
+    <rdfs:comment xml:lang="pt">Quantidade de itens na unidade logística.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:DatatypeProperty>
+  <owl:AnnotationProperty rdf:about="http://purl.org/dc/terms/description"/>
+  <owl:AnnotationProperty rdf:about="http://www.w3.org/2004/02/skos/core#altLabel"/>
+  <owl:ObjectProperty rdf:about="http://example.org/armazem#armazenadaEm">
+    <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+    <rdfs:domain rdf:resource="http://example.org/armazem#UnidadeLogistica"/>
+    <rdfs:range rdf:resource="http://example.org/armazem#Endereco"/>
+    <rdfs:subPropertyOf rdf:resource="http://example.org/armazem#localizadoEm"/>
+    <rdfs:label xml:lang="pt">armazenada em</rdfs:label>
+    <rdfs:comment xml:lang="pt">Endereço onde a unidade logística está guardada.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:ObjectProperty>
+  <owl:AllDisjointClasses rdf:nodeID="Nd032b1093d52404db946b9c3a47c3ec1">
+    <owl:members rdf:parseType="Collection">
+      <rdf:Description rdf:about="http://example.org/armazem#Palete"/>
+      <rdf:Description rdf:about="http://example.org/armazem#Caixa"/>
+      <rdf:Description rdf:about="http://example.org/armazem#Conteiner"/>
+    </owl:members>
+  </owl:AllDisjointClasses>
+  <owl:AllDisjointClasses rdf:nodeID="N593cec8a8e0c4ad8b3a6fd5ce445b906">
+    <owl:members rdf:parseType="Collection">
+      <rdf:Description rdf:about="http://example.org/armazem#LocalizacaoFisica"/>
+      <rdf:Description rdf:about="http://example.org/armazem#ItemEProduto"/>
+      <rdf:Description rdf:about="http://example.org/armazem#EventoOperacional"/>
+    </owl:members>
+  </owl:AllDisjointClasses>
+  <owl:ObjectProperty rdf:about="http://example.org/armazem#inventariaLocal">
+    <rdfs:domain rdf:resource="http://example.org/armazem#Inventario"/>
+    <rdfs:range rdf:resource="http://example.org/armazem#LocalizacaoFisica"/>
+    <rdfs:label xml:lang="pt">inventaria local</rdfs:label>
+    <rdfs:comment xml:lang="pt">Localização física conferida no inventário.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:ObjectProperty>
+  <owl:AllDisjointClasses rdf:nodeID="N74228a4aa0c44ca49babe8ddfb9f63d7">
+    <owl:members rdf:parseType="Collection">
+      <rdf:Description rdf:about="http://example.org/armazem#ZonaRecebimento"/>
+      <rdf:Description rdf:about="http://example.org/armazem#ZonaArmazenagem"/>
+      <rdf:Description rdf:about="http://example.org/armazem#ZonaPicking"/>
+      <rdf:Description rdf:about="http://example.org/armazem#ZonaExpedicao"/>
+      <rdf:Description rdf:about="http://example.org/armazem#ZonaQuarentena"/>
+    </owl:members>
+  </owl:AllDisjointClasses>
+  <owl:AllDisjointClasses rdf:nodeID="N8ea064160a724a1b84348b521a236c0f">
+    <owl:members rdf:parseType="Collection">
+      <rdf:Description rdf:about="http://example.org/armazem#Produto"/>
+      <rdf:Description rdf:about="http://example.org/armazem#Lote"/>
+      <rdf:Description rdf:about="http://example.org/armazem#UnidadeLogistica"/>
+    </owl:members>
+  </owl:AllDisjointClasses>
+  <owl:AllDisjointClasses rdf:nodeID="N6d022e4594784c93886383ee736e4fae">
+    <owl:members rdf:parseType="Collection">
+      <rdf:Description rdf:about="http://example.org/armazem#Instalacao"/>
+      <rdf:Description rdf:about="http://example.org/armazem#Zona"/>
+      <rdf:Description rdf:about="http://example.org/armazem#Corredor"/>
+      <rdf:Description rdf:about="http://example.org/armazem#Estante"/>
+      <rdf:Description rdf:about="http://example.org/armazem#Nivel"/>
+      <rdf:Description rdf:about="http://example.org/armazem#Endereco"/>
+    </owl:members>
+  </owl:AllDisjointClasses>
+  <owl:AnnotationProperty rdf:about="http://purl.org/dc/terms/title"/>
+  <owl:Class rdf:about="http://example.org/armazem#Instalacao">
+    <rdfs:subClassOf rdf:resource="http://example.org/armazem#LocalizacaoFisica"/>
+    <rdfs:label xml:lang="pt">Instalação</rdfs:label>
+    <rdfs:comment xml:lang="pt">Edificação ou site logístico; topo da hierarquia espacial.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:Class>
+  <owl:Class rdf:about="http://example.org/armazem#Corredor">
+    <rdfs:subClassOf rdf:resource="http://example.org/armazem#LocalizacaoFisica"/>
+    <rdfs:subClassOf>
+      <owl:Restriction rdf:nodeID="Nf4d8957f0615440fbdb18e9e9a0c3a86">
+        <owl:onProperty rdf:resource="http://example.org/armazem#corredorDe"/>
+        <owl:someValuesFrom rdf:resource="http://example.org/armazem#Zona"/>
+      </owl:Restriction>
+    </rdfs:subClassOf>
+    <rdfs:label xml:lang="pt">Corredor</rdfs:label>
+    <rdfs:comment xml:lang="pt">Passagem dentro de uma zona, ladeada por estantes.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:Class>
+  <owl:ObjectProperty rdf:about="http://example.org/armazem#enderecoDe">
+    <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+    <rdfs:domain rdf:resource="http://example.org/armazem#Endereco"/>
+    <rdfs:range rdf:resource="http://example.org/armazem#Nivel"/>
+    <rdfs:subPropertyOf rdf:resource="http://example.org/armazem#localizadoEm"/>
+    <rdfs:label xml:lang="pt">endereço de</rdfs:label>
+    <rdfs:comment xml:lang="pt">Nível ao qual o endereço pertence.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:ObjectProperty>
+  <owl:ObjectProperty rdf:about="http://example.org/armazem#nivelDe">
+    <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+    <rdfs:domain rdf:resource="http://example.org/armazem#Nivel"/>
+    <rdfs:range rdf:resource="http://example.org/armazem#Estante"/>
+    <rdfs:subPropertyOf rdf:resource="http://example.org/armazem#localizadoEm"/>
+    <rdfs:label xml:lang="pt">nível de</rdfs:label>
+    <rdfs:comment xml:lang="pt">Estante à qual o nível pertence.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:ObjectProperty>
+  <owl:Class rdf:about="http://example.org/armazem#Nivel">
+    <rdfs:subClassOf rdf:resource="http://example.org/armazem#LocalizacaoFisica"/>
+    <rdfs:subClassOf>
+      <owl:Restriction rdf:nodeID="N508f9037ac8d4cfba6ee81a1dc532a41">
+        <owl:onProperty rdf:resource="http://example.org/armazem#nivelDe"/>
+        <owl:someValuesFrom rdf:resource="http://example.org/armazem#Estante"/>
+      </owl:Restriction>
+    </rdfs:subClassOf>
+    <rdfs:label xml:lang="pt">Nível</rdfs:label>
+    <rdfs:comment xml:lang="pt">Plano horizontal de uma estante.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+    <skos:altLabel xml:lang="pt">Prateleira</skos:altLabel>
+  </owl:Class>
+  <owl:Class rdf:about="http://example.org/armazem#ZonaExpedicao">
+    <rdfs:subClassOf rdf:resource="http://example.org/armazem#Zona"/>
+    <rdfs:label xml:lang="pt">Zona de Expedição</rdfs:label>
+    <rdfs:comment xml:lang="pt">Zona de consolidação e saída das mercadorias.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:Class>
+  <owl:Class rdf:about="http://example.org/armazem#Estante">
+    <rdfs:subClassOf rdf:resource="http://example.org/armazem#LocalizacaoFisica"/>
+    <rdfs:subClassOf>
+      <owl:Restriction rdf:nodeID="Nffaeb768809947ffb2d77b2fb9e332cc">
+        <owl:onProperty rdf:resource="http://example.org/armazem#estanteDe"/>
+        <owl:someValuesFrom rdf:resource="http://example.org/armazem#Corredor"/>
+      </owl:Restriction>
+    </rdfs:subClassOf>
+    <rdfs:label xml:lang="pt">Estante</rdfs:label>
+    <rdfs:comment xml:lang="pt">Estrutura de armazenagem (módulo) posicionada ao longo de um corredor.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+    <skos:altLabel xml:lang="pt">Módulo</skos:altLabel>
+  </owl:Class>
+  <owl:Class rdf:about="http://example.org/armazem#Inventario">
+    <rdfs:subClassOf rdf:resource="http://example.org/armazem#EventoOperacional"/>
+    <rdfs:label xml:lang="pt">Inventário</rdfs:label>
+    <rdfs:comment xml:lang="pt">Evento de contagem e conferência do estoque.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:Class>
+  <owl:ObjectProperty rdf:about="http://example.org/armazem#destino">
+    <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+    <rdfs:domain rdf:resource="http://example.org/armazem#Movimentacao"/>
+    <rdfs:range rdf:resource="http://example.org/armazem#LocalizacaoFisica"/>
+    <rdfs:label xml:lang="pt">destino</rdfs:label>
+    <rdfs:comment xml:lang="pt">Localização onde a movimentação termina.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:ObjectProperty>
+  <owl:Class rdf:about="http://example.org/armazem#Movimentacao">
+    <rdfs:subClassOf rdf:resource="http://example.org/armazem#EventoOperacional"/>
+    <rdfs:subClassOf>
+      <owl:Restriction rdf:nodeID="N01f74aec8e7a4de0bd7c3ab3369d665e">
+        <owl:onProperty rdf:resource="http://example.org/armazem#movimentaUnidade"/>
+        <owl:someValuesFrom rdf:resource="http://example.org/armazem#UnidadeLogistica"/>
+      </owl:Restriction>
+    </rdfs:subClassOf>
+    <rdfs:label xml:lang="pt">Movimentação</rdfs:label>
+    <rdfs:comment xml:lang="pt">Evento que desloca unidades logísticas entre localizações.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+    <owl:disjointWith rdf:resource="http://example.org/armazem#Inventario"/>
+  </owl:Class>
+  <owl:Class rdf:about="http://example.org/armazem#Lote">
+    <rdfs:subClassOf rdf:resource="http://example.org/armazem#ItemEProduto"/>
+    <rdfs:subClassOf>
+      <owl:Restriction rdf:nodeID="N50e07ea5feee4e8198dbab6fcaed765d">
+        <owl:onProperty rdf:resource="http://example.org/armazem#doProduto"/>
+        <owl:someValuesFrom rdf:resource="http://example.org/armazem#Produto"/>
+      </owl:Restriction>
+    </rdfs:subClassOf>
+    <rdfs:label xml:lang="pt">Lote</rdfs:label>
+    <rdfs:comment xml:lang="pt">Agrupamento de unidades de um produto por fabricação ou validade.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:Class>
+  <owl:Class rdf:about="http://example.org/armazem#EventoOperacional">
+    <rdfs:subClassOf rdf:resource="http://example.org/armazem#EntidadeArmazem"/>
+    <rdfs:label xml:lang="pt">Evento Operacional</rdfs:label>
+    <rdfs:comment xml:lang="pt">Processo ou transação executada no armazém.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:Class>
+  <owl:Class rdf:about="http://example.org/armazem#Endereco">
+    <rdfs:subClassOf rdf:resource="http://example.org/armazem#LocalizacaoFisica"/>
+    <rdfs:subClassOf>
+      <owl:Restriction rdf:nodeID="N52279e069970453ab8683e848710b260">
+        <owl:onProperty rdf:resource="http://example.org/armazem#enderecoDe"/>
+        <owl:someValuesFrom rdf:resource="http://example.org/armazem#Nivel"/>
+      </owl:Restriction>
+    </rdfs:subClassOf>
+    <rdfs:label xml:lang="pt">Endereço</rdfs:label>
+    <rdfs:comment xml:lang="pt">Menor posição endereçável onde uma unidade logística é guardada.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+    <skos:altLabel xml:lang="pt">Bin</skos:altLabel>
+    <skos:altLabel xml:lang="pt">Posição de Palete</skos:altLabel>
+  </owl:Class>
+  <owl:ObjectProperty rdf:about="http://example.org/armazem#corredorDe">
+    <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+    <rdfs:domain rdf:resource="http://example.org/armazem#Corredor"/>
+    <rdfs:range rdf:resource="http://example.org/armazem#Zona"/>
+    <rdfs:subPropertyOf rdf:resource="http://example.org/armazem#localizadoEm"/>
+    <rdfs:label xml:lang="pt">corredor de</rdfs:label>
+    <rdfs:comment xml:lang="pt">Zona à qual o corredor pertence.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:ObjectProperty>
+  <owl:Class rdf:about="http://example.org/armazem#UnidadeLogistica">
+    <rdfs:subClassOf rdf:resource="http://example.org/armazem#ItemEProduto"/>
+    <rdfs:label xml:lang="pt">Unidade Logística</rdfs:label>
+    <rdfs:comment xml:lang="pt">Unidade física de manuseio e transporte (LU): palete, caixa ou contêiner.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+    <skos:altLabel xml:lang="pt">LU</skos:altLabel>
+  </owl:Class>
+  <owl:Class rdf:about="http://example.org/armazem#Expedicao">
+    <rdfs:subClassOf rdf:resource="http://example.org/armazem#Movimentacao"/>
+    <rdfs:subClassOf>
+      <owl:Restriction rdf:nodeID="Nf701a521e6694516920059c95f14d2d3">
+        <owl:onProperty rdf:resource="http://example.org/armazem#origem"/>
+        <owl:someValuesFrom rdf:resource="http://example.org/armazem#ZonaExpedicao"/>
+      </owl:Restriction>
+    </rdfs:subClassOf>
+    <rdfs:label xml:lang="pt">Expedição</rdfs:label>
+    <rdfs:comment xml:lang="pt">Movimentação de saída de mercadorias do armazém.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:Class>
+  <owl:ObjectProperty rdf:about="http://example.org/armazem#zonaDe">
+    <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+    <rdfs:domain rdf:resource="http://example.org/armazem#Zona"/>
+    <rdfs:range rdf:resource="http://example.org/armazem#Instalacao"/>
+    <rdfs:subPropertyOf rdf:resource="http://example.org/armazem#localizadoEm"/>
+    <rdfs:label xml:lang="pt">zona de</rdfs:label>
+    <rdfs:comment xml:lang="pt">Instalação à qual a zona pertence.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:ObjectProperty>
+  <owl:ObjectProperty rdf:about="http://example.org/armazem#movimentaUnidade">
+    <rdfs:domain rdf:resource="http://example.org/armazem#Movimentacao"/>
+    <rdfs:range rdf:resource="http://example.org/armazem#UnidadeLogistica"/>
+    <rdfs:label xml:lang="pt">movimenta unidade</rdfs:label>
+    <rdfs:comment xml:lang="pt">Unidade logística deslocada pela movimentação.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:ObjectProperty>
+  <owl:Class rdf:about="http://example.org/armazem#ZonaRecebimento">
+    <rdfs:subClassOf rdf:resource="http://example.org/armazem#Zona"/>
+    <rdfs:label xml:lang="pt">Zona de Recebimento</rdfs:label>
+    <rdfs:comment xml:lang="pt">Zona onde as mercadorias chegam e são conferidas.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:Class>
+  <owl:Class rdf:about="http://example.org/armazem#ZonaArmazenagem">
+    <rdfs:subClassOf rdf:resource="http://example.org/armazem#Zona"/>
+    <rdfs:label xml:lang="pt">Zona de Armazenagem</rdfs:label>
+    <rdfs:comment xml:lang="pt">Zona de estocagem das unidades logísticas.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:Class>
+  <owl:Class rdf:about="http://example.org/armazem#ZonaPicking">
+    <rdfs:subClassOf rdf:resource="http://example.org/armazem#Zona"/>
+    <rdfs:label xml:lang="pt">Zona de Picking</rdfs:label>
+    <rdfs:comment xml:lang="pt">Zona de separação de pedidos.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:Class>
+  <owl:ObjectProperty rdf:about="http://example.org/armazem#ajustaProduto">
+    <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+    <rdfs:domain rdf:resource="http://example.org/armazem#AjusteEstoque"/>
+    <rdfs:range rdf:resource="http://example.org/armazem#Produto"/>
+    <rdfs:label xml:lang="pt">ajusta produto</rdfs:label>
+    <rdfs:comment xml:lang="pt">Produto cujo saldo é corrigido pelo ajuste.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:ObjectProperty>
+  <owl:Class rdf:about="http://example.org/armazem#EntidadeArmazem">
+    <rdfs:subClassOf rdf:resource="http://www.w3.org/2002/07/owl#Thing"/>
+    <rdfs:label xml:lang="pt">Entidade de Armazém</rdfs:label>
+    <rdfs:comment xml:lang="pt">Qualquer entidade relevante para a operação de um armazém.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:Class>
+  <owl:ObjectProperty rdf:about="http://example.org/armazem#estanteDe">
+    <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+    <rdfs:domain rdf:resource="http://example.org/armazem#Estante"/>
+    <rdfs:range rdf:resource="http://example.org/armazem#Corredor"/>
+    <rdfs:subPropertyOf rdf:resource="http://example.org/armazem#localizadoEm"/>
+    <rdfs:label xml:lang="pt">estante de</rdfs:label>
+    <rdfs:comment xml:lang="pt">Corredor ao qual a estante pertence.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:ObjectProperty>
+  <owl:Class rdf:about="http://example.org/armazem#Produto">
+    <rdfs:subClassOf rdf:resource="http://example.org/armazem#ItemEProduto"/>
+    <rdfs:label xml:lang="pt">Produto</rdfs:label>
+    <rdfs:comment xml:lang="pt">Item identificado por um SKU (Unidade de Manutenção de Estoque).</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+    <skos:altLabel xml:lang="pt">SKU</skos:altLabel>
+  </owl:Class>
+  <owl:Class rdf:about="http://example.org/armazem#Caixa">
+    <rdfs:subClassOf rdf:resource="http://example.org/armazem#UnidadeLogistica"/>
+    <rdfs:label xml:lang="pt">Caixa</rdfs:label>
+    <rdfs:comment xml:lang="pt">Unidade logística em caixa ou volume.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:Class>
+  <owl:ObjectProperty rdf:about="http://example.org/armazem#doProduto">
+    <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+    <rdfs:domain rdf:resource="http://example.org/armazem#Lote"/>
+    <rdfs:range rdf:resource="http://example.org/armazem#Produto"/>
+    <rdfs:label xml:lang="pt">do produto</rdfs:label>
+    <rdfs:comment xml:lang="pt">Produto ao qual o lote pertence.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:ObjectProperty>
+  <owl:Class rdf:about="http://example.org/armazem#Zona">
+    <rdfs:subClassOf rdf:resource="http://example.org/armazem#LocalizacaoFisica"/>
+    <rdfs:subClassOf>
+      <owl:Restriction rdf:nodeID="N87aeecd9e5624f298f1e9dc5c5f19c58">
+        <owl:onProperty rdf:resource="http://example.org/armazem#zonaDe"/>
+        <owl:someValuesFrom rdf:resource="http://example.org/armazem#Instalacao"/>
+      </owl:Restriction>
+    </rdfs:subClassOf>
+    <rdfs:label xml:lang="pt">Zona</rdfs:label>
+    <rdfs:comment xml:lang="pt">Área da instalação dedicada a uma função operacional.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:Class>
+  <owl:Class rdf:about="http://example.org/armazem#LocalizacaoFisica">
+    <rdfs:subClassOf rdf:resource="http://example.org/armazem#EntidadeArmazem"/>
+    <rdfs:label xml:lang="pt">Localização Física</rdfs:label>
+    <rdfs:comment xml:lang="pt">Lugar físico do armazém, organizado em hierarquia espacial (instalação &gt; zona &gt; corredor &gt; estante &gt; nível &gt; endereço).</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:Class>
+  <owl:ObjectProperty rdf:about="http://example.org/armazem#origem">
+    <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#FunctionalProperty"/>
+    <rdfs:domain rdf:resource="http://example.org/armazem#Movimentacao"/>
+    <rdfs:range rdf:resource="http://example.org/armazem#LocalizacaoFisica"/>
+    <rdfs:label xml:lang="pt">origem</rdfs:label>
+    <rdfs:comment xml:lang="pt">Localização de onde a movimentação parte.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:ObjectProperty>
+  <owl:Class rdf:about="http://example.org/armazem#ItemEProduto">
+    <rdfs:subClassOf rdf:resource="http://example.org/armazem#EntidadeArmazem"/>
+    <rdfs:label xml:lang="pt">Item e Produto</rdfs:label>
+    <rdfs:comment xml:lang="pt">Aquilo que é armazenado e movimentado: produtos, lotes e unidades logísticas.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:Class>
+  <owl:Class rdf:about="http://example.org/armazem#AjusteEstoque">
+    <rdfs:subClassOf rdf:resource="http://example.org/armazem#Inventario"/>
+    <rdfs:subClassOf>
+      <owl:Restriction rdf:nodeID="N17703dd74076446b91affa46f3744a4d">
+        <owl:onProperty rdf:resource="http://example.org/armazem#ajustaProduto"/>
+        <owl:someValuesFrom rdf:resource="http://example.org/armazem#Produto"/>
+      </owl:Restriction>
+    </rdfs:subClassOf>
+    <rdfs:label xml:lang="pt">Ajuste de Estoque</rdfs:label>
+    <rdfs:comment xml:lang="pt">Correção de saldo de estoque resultante de inventário.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:Class>
+  <owl:Class rdf:about="http://example.org/armazem#Conteiner">
+    <rdfs:subClassOf rdf:resource="http://example.org/armazem#UnidadeLogistica"/>
+    <rdfs:label xml:lang="pt">Contêiner</rdfs:label>
+    <rdfs:comment xml:lang="pt">Unidade logística em contêiner.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:Class>
+  <owl:Class rdf:about="http://example.org/armazem#Palete">
+    <rdfs:subClassOf rdf:resource="http://example.org/armazem#UnidadeLogistica"/>
+    <rdfs:label xml:lang="pt">Palete</rdfs:label>
+    <rdfs:comment xml:lang="pt">Unidade logística sobre estrado (pallet).</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:Class>
+  <owl:Class rdf:about="http://example.org/armazem#ZonaQuarentena">
+    <rdfs:subClassOf rdf:resource="http://example.org/armazem#Zona"/>
+    <rdfs:label xml:lang="pt">Zona de Quarentena</rdfs:label>
+    <rdfs:comment xml:lang="pt">Zona de retenção de mercadorias bloqueadas para inspeção.</rdfs:comment>
+    <dcterms:source>Estrutura V0 da ontologia de armazém (WMS)</dcterms:source>
+    <dcterms:creator>Samuel Pedroso</dcterms:creator>
+  </owl:Class>
+</rdf:RDF>

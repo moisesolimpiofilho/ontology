@@ -70,6 +70,10 @@ const camera = {
 };
 
 let evoRows = [];
+// Metadados do arquivo de evolução (título, descrição, fonte) e a fonte (dcterms:source) usada
+// nos elementos novos criados pela evolução
+let evoFileMeta = null;
+let evoDefaults = { source: "" };
 let validationIssues = [];
 let projectedCardsCache = [];
 let projectedEdgesCache = [];
@@ -646,6 +650,14 @@ function getAttrLocal(el, attrLocal) {
     return "";
 }
 
+// Objeto de uma propriedade: rdf:resource="..." ou um nó aninhado com rdf:about (<p><owl:Class rdf:about="..."/></p>)
+function getRefLocal(propEl) {
+    const res = getAttrLocal(propEl, "resource");
+    if (res) return res;
+    const nested = propEl.children && propEl.children.length === 1 ? propEl.children[0] : null;
+    return nested ? getAttrLocal(nested, "about") : "";
+}
+
 function parseOWLRDF(xmlText, sourceLabel = "Arquivo OWL/RDF") {
     const parser = new DOMParser();
     const doc = parser.parseFromString(xmlText, "application/xml");
@@ -720,7 +732,17 @@ function parseOWLRDF(xmlText, sourceLabel = "Arquivo OWL/RDF") {
         return id;
     }
 
-    const allElements = Array.from(root.children);
+    // Elementos de nó: os do topo e os aninhados dentro de propriedades (o pretty-xml do rdflib aninha a
+    // descrição completa de um recurso, ex.: <owl:inverseOf><owl:ObjectProperty rdf:about="..."> ...).
+    // Aninhados só contam se tiverem IRI e conteúdo; referências vazias não sobrescrevem a definição.
+    const allElements = [];
+    (function collectNodeElements(nodes, nested) {
+        for (const el of nodes) {
+            const hasIri = getAttrLocal(el, "about") || getAttrLocal(el, "ID");
+            if (!nested || (hasIri && el.children.length)) allElements.push(el);
+            for (const prop of Array.from(el.children)) collectNodeElements(Array.from(prop.children), true);
+        }
+    })(Array.from(root.children), false);
 
     // Passo 1: Identificar AnnotationProperties para não misturar com indivíduos A-BOX
     for (const el of allElements) {
@@ -772,6 +794,12 @@ function parseOWLRDF(xmlText, sourceLabel = "Arquivo OWL/RDF") {
         let inferredKind = tag;
         const typesFound = [];   // localNames (para classificar o elemento)
         const typesRaw = [];     // IRIs originais (para criar as classes com o IRI correto)
+        // No RDF/XML o nome do elemento também é um rdf:type (<owl:FunctionalProperty rdf:about> com
+        // rdf:type owl:ObjectProperty dentro é uma relação; <ex:Palete rdf:about> é um indivíduo de Palete).
+        if (tag !== "Description" && el.namespaceURI) {
+            typesFound.push(tag);
+            typesRaw.push(el.namespaceURI + tag);
+        }
         for (const ch of Array.from(el.children)) {
             const cTag = ch.localName || ch.nodeName.split(":").pop();
             if (cTag === "type") {
@@ -784,15 +812,15 @@ function parseOWLRDF(xmlText, sourceLabel = "Arquivo OWL/RDF") {
             }
         }
 
-        if (tag === "Description") {
-            if (typesFound.includes("Ontology")) continue; // cabeçalho da ontologia, não é indivíduo
-            if (typesFound.includes("Class")) inferredKind = "Class";
-            else if (typesFound.includes("ObjectProperty")) inferredKind = "ObjectProperty";
-            else if (typesFound.includes("DatatypeProperty")) inferredKind = "DatatypeProperty";
-            else if (typesFound.includes("AnnotationProperty")) continue;
-            else if (typesFound.length > 0) inferredKind = "NamedIndividual";
-            else continue;
-        }
+        // Classifica pelo conjunto de tipos (elemento + rdf:type), independente de qual veio no nome do elemento
+        if (typesFound.includes("Ontology")) continue; // cabeçalho da ontologia, não é indivíduo
+        if (typesFound.includes("Class")) inferredKind = "Class";
+        else if (typesFound.includes("ObjectProperty")) inferredKind = "ObjectProperty";
+        else if (typesFound.includes("DatatypeProperty")) inferredKind = "DatatypeProperty";
+        else if (typesFound.includes("AnnotationProperty")) continue;
+        else if (typesFound.includes("NamedIndividual")) inferredKind = "NamedIndividual";
+        else if (typesFound.length > 0) inferredKind = "Individual";
+        else continue;
 
         if (inferredKind === "Class") {
             const cid = ensureClass(entityIri);
@@ -801,7 +829,7 @@ function parseOWLRDF(xmlText, sourceLabel = "Arquivo OWL/RDF") {
 
             for (const ch of Array.from(el.children)) {
                 const cTag = ch.localName || ch.nodeName.split(":").pop();
-                const res = getAttrLocal(ch, "resource");
+                const res = getRefLocal(ch);
                 if (cTag === "label" && ch.textContent.trim()) {
                     cls.label = ch.textContent.trim();
                 } else if (readFairChild(cls, cTag, ch)) {
@@ -837,7 +865,7 @@ function parseOWLRDF(xmlText, sourceLabel = "Arquivo OWL/RDF") {
             };
             for (const ch of Array.from(el.children)) {
                 const cTag = ch.localName || ch.nodeName.split(":").pop();
-                const res = getAttrLocal(ch, "resource");
+                const res = getRefLocal(ch);
                 if (cTag === "label" && ch.textContent.trim()) op.label = ch.textContent.trim();
                 else if (readFairChild(op, cTag, ch)) continue;
                 else if (cTag === "domain" && res) op.domain = ensureClass(res);
@@ -860,7 +888,7 @@ function parseOWLRDF(xmlText, sourceLabel = "Arquivo OWL/RDF") {
             };
             for (const ch of Array.from(el.children)) {
                 const cTag = ch.localName || ch.nodeName.split(":").pop();
-                const res = getAttrLocal(ch, "resource");
+                const res = getRefLocal(ch);
                 if (cTag === "label" && ch.textContent.trim()) dp.label = ch.textContent.trim();
                 else if (readFairChild(dp, cTag, ch)) continue;
                 else if (cTag === "domain" && res) dp.domain = ensureClass(res);
@@ -910,7 +938,7 @@ function parseOWLRDF(xmlText, sourceLabel = "Arquivo OWL/RDF") {
                 if (readFairChild(ind, cTag, ch)) continue;
                 if (ANNOTATION_PREDICATES.has(cTag) || annotationPropIds.has(cTag)) continue;
 
-                const res = getAttrLocal(ch, "resource");
+                const res = getRefLocal(ch);
                 const ns = ch.namespaceURI || ""; // namespace da propriedade, preservado no export
                 if (res) {
                     ind.objLinks.push({ prop: cTag, ns, target: localName(res) });
@@ -3034,7 +3062,12 @@ function renderVersionPanel() {
     const total = versionState.history.length;
     const activeEntry = total > 0 && versionState.activeIndex >= 0 ? versionState.history[versionState.activeIndex] : null;
     badge.textContent = activeEntry ? `v${activeEntry.version}` : "v0";
-    hudLabel.textContent = activeEntry ? `Versão: v${activeEntry.version} / ${total}` : "Versão: v0";
+    // Posição na linha do tempo e rótulo da versão ativa (ex.: "2/2 · Armazém (WMS) v1.1.0")
+    const lbl = activeEntry ? String(activeEntry.label || `v${activeEntry.version}`).replace(/^Carregado:\s*/, "") : "";
+    hudLabel.textContent = activeEntry
+        ? `Versão ${versionState.activeIndex + 1}/${total} · ${lbl.length > 26 ? lbl.slice(0, 25) + "…" : lbl}`
+        : "Versão: v0";
+    hudLabel.title = activeEntry ? `v${activeEntry.version} — ${lbl}` : "";
 
     btnPrev.disabled = versionState.activeIndex <= 0;
     btnNext.disabled = versionState.activeIndex < 0 || versionState.activeIndex >= total - 1;
@@ -3769,9 +3802,17 @@ function refreshCreateDropdowns() {
 /* ==========================================================================
    10. PARSER DE EVOLUÇÃO ONTOLÓGICA E MODAL INTERATIVA
    ========================================================================== */
+// Predicados de anotação aceitos no arquivo de evolução (metadados FAIR): o objeto é um literal
+const EVO_META_FIELDS = { label: "label", comment: "comment", source: "source", creator: "creator" };
+
+function evoMetaField(p) {
+    return EVO_META_FIELDS[localName(String(p || "")).toLowerCase()] || null;
+}
+
 function parseEvolutionTextToRows(rawText) {
     const text = String(rawText || "").trim();
     const triples = [];
+    evoFileMeta = null;
     if (!text) return triples;
 
     function expandCombination(sItem, pItem, oItem) {
@@ -3783,19 +3824,32 @@ function parseEvolutionTextToRows(rawText) {
                 for (const o of oArr) {
                     const ss = localName(String(s || "").trim().replace(/^["']|["']$/g, ""));
                     const pp = localName(String(p || "").trim().replace(/^["']|["']$/g, ""));
-                    const oo = localName(String(o || "").trim().replace(/^["']|["']$/g, ""));
+                    const rawO = String(o || "").trim().replace(/^["']|["']$/g, "");
+                    const oo = evoMetaField(pp) ? rawO : localName(rawO);
                     if (ss && pp && oo) triples.push([ss, pp, oo]);
                 }
             }
         }
     }
 
-    // Tentativa 1: JSON ou array estilo Python
+    // Tentativa 1: JSON ou array estilo Python. Aceita também um objeto
+    // { titulo, descricao, justificativa, fonte, triplas: [...] } com os metadados do arquivo.
     try {
-        const normalizedJson = text
-            .replace(/'/g, '"')
-            .replace(/,\s*([\]}])/g, "$1");
-        const parsed = JSON.parse(normalizedJson);
+        let parsed;
+        try {
+            parsed = JSON.parse(text);
+        } catch (_) {
+            parsed = JSON.parse(text.replace(/'/g, '"').replace(/,\s*([\]}])/g, "$1"));
+        }
+        if (parsed && !Array.isArray(parsed) && typeof parsed === "object") {
+            evoFileMeta = {
+                title: parsed.titulo || parsed.title || "",
+                description: parsed.descricao || parsed.description || "",
+                justification: parsed.justificativa || parsed.justification || "",
+                source: parsed.fonte || parsed.source || ""
+            };
+            parsed = parsed.triplas || parsed.triples || [];
+        }
         if (Array.isArray(parsed)) {
             if (parsed.length === 3 && !Array.isArray(parsed[0]) && typeof parsed[1] === "string") {
                 expandCombination(parsed[0], parsed[1], parsed[2]);
@@ -3837,6 +3891,7 @@ function parseEvolutionTextToRows(rawText) {
 }
 
 function inferEvoRole(s, p, o) {
+    if (evoMetaField(p)) return "meta";
     const pLow = p.toLowerCase();
     if (pLow.includes("subclassof") || pLow === "isa" || pLow === "éum") return "tbox_sub";
     if (pLow.includes("disjoint")) return "tbox_disj";
@@ -3849,18 +3904,16 @@ function inferEvoRole(s, p, o) {
 
 function openEvolutionModal(initialTriples = []) {
     if (initialTriples.length > 0) {
-        evoRows = initialTriples.map(([s, p, o]) => ({
-            enabled: true,
-            role: inferEvoRole(s, p, o),
-            s,
-            p,
-            o
-        }));
+        // Aceita [s, p, o] ou linhas prontas { enabled, role, s, p, o } (ex.: triplas anexadas a uma solicitação)
+        evoRows = initialTriples.map((t) => Array.isArray(t)
+            ? { enabled: true, role: inferEvoRole(t[0], t[1], t[2]), s: t[0], p: t[1], o: t[2] }
+            : { enabled: t.enabled !== false, role: t.role || inferEvoRole(t.s, t.p, t.o), s: t.s, p: t.p, o: t.o });
     } else if (evoRows.length === 0) {
         evoRows = [{ enabled: true, role: "tbox_rel", s: "", p: "", o: "" }];
     }
     renderEvoTable();
     document.getElementById("evoModal").classList.add("open");
+    if (window.OntoGov && typeof window.OntoGov.onEvoModalOpen === "function") window.OntoGov.onEvoModalOpen();
 }
 
 function renderEvoTable() {
@@ -3869,14 +3922,18 @@ function renderEvoTable() {
 
     evoRows.forEach((row, idx) => {
         const sExists = ontology.classes.has(row.s) || ontology.individuals.has(row.s);
+        const isMeta = row.role === "meta";
         const pExists =
+            !!evoMetaField(row.p) ||
             ontology.objProps.has(row.p) ||
             ontology.dataProps.has(row.p) ||
-            ["rdfs:subClassOf", "owl:disjointWith", "rdf:type"].includes(row.p);
+            ["rdfs:subClassOf", "owl:disjointWith", "rdf:type", "subClassOf", "disjointWith", "type"].includes(row.p);
         const oExists =
             ontology.classes.has(row.o) || ontology.individuals.has(row.o) || row.o.startsWith("xsd:");
+        const sKnown = sExists || ontology.objProps.has(row.s) || ontology.dataProps.has(row.s);
 
         const tr = document.createElement("tr");
+        if (!row.enabled) tr.className = "evo-off";
         tr.innerHTML = `
           <td><input type="checkbox" ${row.enabled ? "checked" : ""} data-evo-chk="${idx}" /></td>
           <td>
@@ -3888,11 +3945,12 @@ function renderEvoTable() {
               <option value="abox_type" ${row.role === "abox_type" ? "selected" : ""}>A-BOX: Instância (rdf:type)</option>
               <option value="abox_rel" ${row.role === "abox_rel" ? "selected" : ""}>A-BOX: Relação entre Objetos</option>
               <option value="abox_data" ${row.role === "abox_data" ? "selected" : ""}>A-BOX: Valor de Atributo</option>
+              <option value="meta" ${row.role === "meta" ? "selected" : ""}>FAIR: Metadado (rótulo, definição, fonte)</option>
             </select>
           </td>
           <td>
             <input type="text" class="input" list="dlExistingClasses" value="${escapeHtml(row.s)}" data-evo-s="${idx}" placeholder="Sujeito" />
-            <div class="term-status ${sExists ? "exists" : "is-new"}">${row.s ? (sExists ? "✓ Existente" : "✨ Novo termo") : ""}</div>
+            <div class="term-status ${(isMeta ? sKnown : sExists) ? "exists" : "is-new"}">${row.s ? ((isMeta ? sKnown : sExists) ? "✓ Existente" : "✨ Novo termo") : ""}</div>
           </td>
           <td>
             <input type="text" class="input" list="dlExistingPredicates" value="${escapeHtml(row.p)}" data-evo-p="${idx}" placeholder="Predicado" />
@@ -3900,7 +3958,7 @@ function renderEvoTable() {
           </td>
           <td>
             <input type="text" class="input" list="dlExistingObjects" value="${escapeHtml(row.o)}" data-evo-o="${idx}" placeholder="Objeto / Tipo" />
-            <div class="term-status ${oExists ? "exists" : "is-new"}">${row.o ? (oExists ? "✓ Existente" : "✨ Novo termo") : ""}</div>
+            <div class="term-status ${oExists || isMeta ? "exists" : "is-new"}">${row.o ? (isMeta ? "📝 Literal" : oExists ? "✓ Existente" : "✨ Novo termo") : ""}</div>
           </td>
           <td>
             <div style="display:flex; gap:3px;">
@@ -3982,7 +4040,7 @@ function applyEvolutionRows() {
                 id,
                 label: raw.trim(),
                 comment: "",
-                source: "",
+                source: evoDefaults.source || "",
                 creator: defaultCreator(),
                 parents: new Set(["owl:Thing"]),
                 disjointWith: new Set(),
@@ -4006,7 +4064,7 @@ function applyEvolutionRows() {
                 id,
                 label: raw.trim(),
                 comment: "",
-                source: "",
+                source: evoDefaults.source || "",
                 creator: defaultCreator(),
                 types: new Set(["owl:Thing"]),
                 dataValues: [],
@@ -4021,8 +4079,20 @@ function applyEvolutionRows() {
     };
 
     let firstFocusedClass = null;
+    let metaSkipped = 0;
 
-    for (const r of active) {
+    // Metadados (rótulo, definição, fonte, autor) vão por último: o elemento já existe
+    const ordered = [...active.filter((r) => r.role !== "meta"), ...active.filter((r) => r.role === "meta")];
+    for (const r of ordered) {
+        if (r.role === "meta") {
+            const field = evoMetaField(r.p) || "comment";
+            const id = sanitizeId(r.s);
+            const target = ontology.classes.get(id) || ontology.objProps.get(id) ||
+                ontology.dataProps.get(id) || ontology.individuals.get(id);
+            if (target) target[field] = r.o;
+            else metaSkipped++;
+            continue;
+        }
         if (r.role === "tbox_sub") {
             const subId = ensureClassQuick(r.s);
             const supId = ensureClassQuick(r.o);
@@ -4046,7 +4116,7 @@ function applyEvolutionRows() {
                     id: propId,
                     label: r.p.trim(),
                     comment: "",
-                    source: "",
+                    source: evoDefaults.source || "",
                     creator: defaultCreator(),
                     domain: domId,
                     range: rngId,
@@ -4067,16 +4137,23 @@ function applyEvolutionRows() {
             const domId = ensureClassQuick(r.s);
             const propId = sanitizeId(r.p);
             const dt = r.o.startsWith("xsd:") ? r.o : "xsd:string";
-            ontology.dataProps.set(propId, {
-                id: propId,
-                label: r.p.trim(),
-                comment: "",
-                source: "",
-                creator: defaultCreator(),
-                domain: domId,
-                range: dt,
-                functional: false
-            });
+            const existing = ontology.dataProps.get(propId);
+            if (existing) {
+                // Ajuste de um atributo existente: mantém os metadados, muda domínio e tipo
+                existing.domain = domId;
+                existing.range = dt;
+            } else {
+                ontology.dataProps.set(propId, {
+                    id: propId,
+                    label: r.p.trim(),
+                    comment: "",
+                    source: evoDefaults.source || "",
+                    creator: defaultCreator(),
+                    domain: domId,
+                    range: dt,
+                    functional: false
+                });
+            }
             if (!firstFocusedClass) firstFocusedClass = domId;
         } else if (r.role === "abox_type") {
             const indId = ensureIndQuick(r.s);
@@ -4105,7 +4182,8 @@ function applyEvolutionRows() {
         uiState.treeRootId = firstFocusedClass;
         selectEntity("class", firstFocusedClass, true);
     }
-    showToast(`Evolução aplicada: ${active.length} tripla(s) incorporada(s) em nova versão!`);
+    showToast(`Evolução aplicada: ${active.length} tripla(s) incorporada(s) em nova versão!` +
+        (metaSkipped ? ` (${metaSkipped} metadado(s) sem elemento correspondente)` : ""));
 }
 
 /* ==========================================================================
@@ -4260,6 +4338,7 @@ function bindAllEvents() {
             const text = ev.target.result;
             document.getElementById("rawEvoTextarea").value = text;
             const triples = parseEvolutionTextToRows(text);
+            evoDefaults = { source: (evoFileMeta && evoFileMeta.source) || file.name };
             openEvolutionModal(triples);
         };
         reader.readAsText(file);

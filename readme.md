@@ -135,6 +135,7 @@ Todas as rotas exigem sessão de login, exceto `GET /login` e `POST /api/auth/lo
 | `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` | Entrar, sair e dados do usuário logado. |
 | `GET/POST /api/ontologies` | Listar / cadastrar ontologia (versão inicial 1.0.0). |
 | `GET /api/ontologies/<id>/versions/<v>[?format=owl]` | Versão publicada, documentação, download. |
+| `GET /api/ontologies/<id>/neo4j` | Versão atual remontada **direto do Neo4j** (todas as triplas) em RDF/XML; é o que o botão *Abrir do Neo4j no editor* usa. |
 | `GET /api/ontologies/<id>/git-log`, `/graph`, `/version-log` | Histórico Git, grafo no Neo4j, Version Log. |
 | `POST /api/ontologies/<id>/cdl` | Consulta temporal CDL (`HISTORY`, `STATE ... AT`, `CHANGES ...`). |
 | `GET/POST /api/ontologies/history` | Linha do tempo do editor 3D: lê / grava uma alteração (snapshot, versão pai, rótulo). |
@@ -189,8 +190,12 @@ Credenciais padrão do `docker-compose.yml` (troque pelo `.env`).
     ```bash
     docker exec -it mongo_db mongosh -u admin -p senha_forte_mongo --authenticationDatabase admin ontocube --eval "db.ontology_snapshots.find({}, {version:1, ontology_iri:1})"
     ```
-*   **Neo4j** (projeção): grafo da versão publicada de cada ontologia.
+*   **Neo4j** (projeção): grafo da versão publicada de cada ontologia, em duas formas gravadas na mesma transação:
+    *   **Projeção semântica** para navegar no Neo4j Browser: `(:Class)`, `SUBCLASS_OF`, `RELATION`, `(:Individual)`, `TYPE_OF`.
+    *   **Todas as triplas RDF** (`services/rdf_store.py`), sem perda (restrições, listas, metadados FAIR, atributos): `(:RdfResource {uri})`, `(:RdfBNode)`, `(:RdfLiteral)`, `(s)-[:TRIPLE {graph, p}]->(o)` e um nó `(:OntologyGraph {iri, version, triples})`. O editor 3D carrega a ontologia **direto do Neo4j** a partir delas (Governança → Ontologias → **🗄️ Abrir do Neo4j no editor**). Se o grafo faltar ou estiver defasado (ontologia cadastrada antes desta carga), ele é recarregado a partir da versão oficial na primeira leitura.
     ```cypher
     MATCH (c:Class) WHERE 'http://xmlns.com/foaf/0.1/' IN c.ontologies RETURN c LIMIT 50;
     MATCH (a:Class)-[:SUBCLASS_OF]->(b:Class) RETURN a, b LIMIT 50;
+    MATCH (o:OntologyGraph) RETURN o.iri, o.version, o.triples;
+    MATCH (s:RdfResource)-[t:TRIPLE {graph: 'http://example.org/armazem'}]->(o) RETURN s, t, o LIMIT 100;
     ```

@@ -33,6 +33,8 @@ def init_db_clients(app):
             "CREATE CONSTRAINT class_uri IF NOT EXISTS FOR (c:Class) REQUIRE c.uri IS UNIQUE")
         neo4j_driver.execute_query(
             "CREATE CONSTRAINT individual_uri IF NOT EXISTS FOR (i:Individual) REQUIRE i.uri IS UNIQUE")
+        from services import rdf_store
+        rdf_store.ensure_schema()
         print("[DB] Neo4j conectado e constraints verificadas.")
     except Exception as e:
         print(f"[DB] Aviso: Neo4j indisponível no boot: {e}")

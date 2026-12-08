@@ -12,6 +12,7 @@ from flask import current_app
 
 from services import auth, db, events, llm_agent, llm_provider, notifications, workflow
 from services import database as projections
+from services import rdf_store
 from services.auth import BUILDER_ROLE, VALIDATOR_ROLE
 from services.db import Json
 from services.docs import generate_documentation
@@ -137,9 +138,24 @@ def _project_version(ontology, version, content, reasoner):
         _, parsed = extract_ontology_data(content)
         projections.save_version_snapshot(current_app.config["MONGO_DB"], ontology, version, content, parsed,
                                           {k: v for k, v in (reasoner or {}).items() if k != "inferred"})
-        projections.save_to_neo4j(parsed, ontology["iri"], replace=True)
+        projections.save_to_neo4j(parsed, ontology["iri"], replace=True, raw_content=content, version=version)
     except Exception:
         current_app.logger.exception("Falha ao atualizar projeções (Mongo/Neo4j) da versão %s", version)
+
+
+def load_from_neo4j(ontology):
+    """Lê a versão atual da ontologia do Neo4j. Se o grafo faltar ou estiver defasado (ontologia
+    cadastrada antes da carga de triplas, ou projeção que falhou), recarrega a partir da versão oficial."""
+    info = rdf_store.graph_info(ontology["iri"])
+    synced = False
+    if not info or info.get("version") != ontology["current_version"]:
+        content = get_version(ontology["id"], ontology["current_version"])["content"]
+        _, parsed = extract_ontology_data(content)
+        projections.save_to_neo4j(parsed, ontology["iri"], replace=True, raw_content=content,
+                                  version=ontology["current_version"])
+        synced = True
+    content, meta = rdf_store.load_from_neo4j(ontology["iri"])
+    return content, {**meta, "synced": synced}
 
 
 def register_ontology(user, name, iri, description, license_value, content=None):
@@ -264,7 +280,9 @@ def list_proposals(ontology_id=None, status=None, mine_user=None):
     rows = db.fetch_all(sql, tuple(params))
     for r in rows:  # lista leve: sem conteúdo OWL
         r.pop("working_copy", None)
-        r["candidates_count"] = len(r.pop("candidates", []) or [])
+        cands = r.pop("candidates", []) or []
+        r["evolution_count"] = sum(1 for c in cands if c.get("kind") == "triple")
+        r["candidates_count"] = len(cands) - r["evolution_count"]
         report = r.pop("check_report", None) or {}
         r["check_ok"] = report.get("ok")
         r.pop("diff_summary", None)
@@ -350,6 +368,31 @@ def proposal_detail(proposal_id, user):
     return {**p, "has_working_copy": has_working_copy, "status_label": workflow.STATUSES[p["status"]],
             "comments": comments, "events": events, "actions": actions,
             "base_outdated": bool(p.get("base_version")) and p["base_version"] != p["ontology_version"]}
+
+
+EVOLUTION_ROLES = {"tbox_rel", "tbox_sub", "tbox_disj", "tbox_data", "abox_type", "abox_rel", "abox_data", "meta"}
+MAX_EVOLUTION_TRIPLES = 500
+
+
+def evolution_candidates(rows):
+    """Triplas de um arquivo de evolução anexadas à solicitação (o Engenheiro carrega, o Especialista escolhe).
+
+    Cada linha vira um candidato {kind: "triple", role, s, p, o}; linhas incompletas são descartadas.
+    """
+    if not rows:
+        return []
+    if not isinstance(rows, list) or len(rows) > MAX_EVOLUTION_TRIPLES:
+        raise GovernanceError(f"Envie até {MAX_EVOLUTION_TRIPLES} triplas de evolução.")
+    out = []
+    for r in rows:
+        if not isinstance(r, dict):
+            continue
+        s, p, o = (str(r.get(k) or "").strip()[:2000] for k in ("s", "p", "o"))
+        if not (s and p and o):
+            continue
+        role = r.get("role") if r.get("role") in EVOLUTION_ROLES else "tbox_rel"
+        out.append({"kind": "triple", "role": role, "s": s, "p": p, "o": o})
+    return out
 
 
 def create_proposal(user, ontology_id, title, description, justification, affected_elements=None,

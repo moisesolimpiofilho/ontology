@@ -1,0 +1,9 @@
+Manual de Operações do Armazém Central — Capítulo 7: Equipamentos
+
+Todo equipamento do armazém é um recurso material usado na execução das operações e possui um número de série único, registrado no cadastro de ativos. Cada equipamento fica alocado em uma instalação, como o centro de distribuição ou um armazém satélite.
+
+Os veículos de movimentação deslocam unidades logísticas dentro do armazém. Cada veículo tem uma capacidade de carga máxima, expressa em quilogramas. A empilhadeira é o veículo que eleva e transporta paletes entre os níveis das estantes; a transpaleteira transporta paletes apenas no nível do piso. Nas áreas de alta rotatividade usamos o AGV (veículo autoguiado), que movimenta cargas sem condutor seguindo rotas programadas.
+
+Os dispositivos de leitura identificam produtos, unidades logísticas e endereços. O coletor RF é um coletor de dados portátil por radiofrequência, com leitura de código de barras; o leitor RFID lê etiquetas RFID afixadas nos paletes e caixas.
+
+Somente pessoas habilitadas podem operar um equipamento: o empilhador, por exemplo, é o operador habilitado a conduzir empilhadeiras. Todo evento operacional (recebimento, separação, endereçamento, expedição) registra qual equipamento foi utilizado, para fins de rastreabilidade e manutenção preventiva.

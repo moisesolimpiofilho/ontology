@@ -1,0 +1,43 @@
+{
+  "titulo": "Evolução WMS: pessoal e procedimentos operacionais",
+  "descricao": "Incluir na ontologia do armazém as pessoas que atuam na operação (operadores, conferentes, separadores, empilhadores e supervisores) e os procedimentos de separação, endereçamento e contagem cíclica, com quem executa e quem supervisiona cada evento operacional.",
+  "justificativa": "A versão atual cobre só a armazenagem (estrutura física, unidades logísticas e movimentações). Para rastrear produtividade e responsabilidade, o WMS precisa saber quem executa e quem supervisiona cada operação.",
+  "fonte": "Manual de Operações do Armazém Central, rev. 2026 (cap. 4 Procedimentos e cap. 6 Equipe)",
+  "triplas": [
+    ["Pessoa", "rdfs:subClassOf", "EntidadeArmazem"],
+    ["OperadorLogistico", "rdfs:subClassOf", "Pessoa"],
+    ["Supervisor", "rdfs:subClassOf", "Pessoa"],
+    ["Conferente", "rdfs:subClassOf", "OperadorLogistico"],
+    ["Separador", "rdfs:subClassOf", "OperadorLogistico"],
+    ["Empilhador", "rdfs:subClassOf", "OperadorLogistico"],
+    ["Separacao", "rdfs:subClassOf", "Movimentacao"],
+    ["Enderecamento", "rdfs:subClassOf", "Movimentacao"],
+    ["ContagemCiclica", "rdfs:subClassOf", "Inventario"],
+    ["EventoOperacional", "executadoPor", "Pessoa"],
+    ["EventoOperacional", "supervisionadoPor", "Supervisor"],
+    ["Pessoa", "matricula", "xsd:integer"],
+    ["Fornecedor", "rdfs:subClassOf", "Produto"],
+    ["Separador", "owl:disjointWith", "Conferente"],
+
+    ["OperadorLogistico", "rdfs:label", "Operador Logístico"],
+    ["Separacao", "rdfs:label", "Separação"],
+    ["Enderecamento", "rdfs:label", "Endereçamento"],
+    ["ContagemCiclica", "rdfs:label", "Contagem Cíclica"],
+    ["matricula", "rdfs:label", "matrícula"],
+    ["executadoPor", "rdfs:label", "executado por"],
+    ["supervisionadoPor", "rdfs:label", "supervisionado por"],
+
+    ["Pessoa", "rdfs:comment", "Pessoa física que atua nas operações do armazém."],
+    ["OperadorLogistico", "rdfs:comment", "Pessoa que executa as tarefas operacionais do armazém."],
+    ["Supervisor", "rdfs:comment", "Pessoa que coordena e acompanha as operações do armazém."],
+    ["Conferente", "rdfs:comment", "Operador que confere quantidades e qualidade no recebimento e na expedição."],
+    ["Separador", "rdfs:comment", "Operador que separa os itens dos pedidos (picking)."],
+    ["Empilhador", "rdfs:comment", "Operador habilitado a conduzir empilhadeiras."],
+    ["Separacao", "rdfs:comment", "Procedimento que retira itens dos endereços para atender pedidos."],
+    ["Enderecamento", "rdfs:comment", "Procedimento que guarda a unidade logística recebida em um endereço."],
+    ["ContagemCiclica", "rdfs:comment", "Inventário periódico de parte dos endereços, sem parar a operação."],
+    ["executadoPor", "rdfs:comment", "Pessoa que executa o evento operacional."],
+    ["supervisionadoPor", "rdfs:comment", "Supervisor responsável pelo evento operacional."],
+    ["matricula", "rdfs:comment", "Identificador funcional da pessoa no armazém."]
+  ]
+}

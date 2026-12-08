@@ -19,7 +19,10 @@
     const esc = (v) => escapeHtml(v);
     const $ = (id) => document.getElementById(id);
     const can = (perm) => OntoGov.auth.permissions.includes(perm);
-    const state = { tab: "ontologias", ontologies: [], view: null, filters: { ontology: "", status: "", mine: false } };
+    const state = {
+        tab: "ontologias", ontologies: [], view: null, filters: { ontology: "", status: "", mine: false },
+        pendingEvolution: null  // triplas do arquivo de evolução que o Engenheiro vai anexar a uma solicitação
+    };
 
     const STATUS_CLASS = {
         pendente: "st-pend", em_analise: "st-anal", inconsistente: "st-err", em_validacao: "st-val",
@@ -210,8 +213,11 @@
         }
         bar.hidden = false;
         if (ctx.kind === "version") {
-            bar.innerHTML = `
-              <span>📖 <strong>${esc(ctx.ontologyName)} v${esc(ctx.version)}</strong> — versão publicada (somente consulta;
+            const from = ctx.source === "neo4j" ? ` · carregada do <strong>Neo4j</strong> (${esc(ctx.triples)} triplas)` : "";
+            bar.innerHTML = ctx.compareWith ? `
+              <span>🔀 <strong>${esc(ctx.ontologyName)}: v${esc(ctx.compareWith)} → v${esc(ctx.version)}</strong> — comparação de versões publicadas</span>
+              <button class="btn btn-sm" data-ctx="exit">✕ Fechar contexto</button>` : `
+              <span>📖 <strong>${esc(ctx.ontologyName)} v${esc(ctx.version)}</strong>${from} — versão publicada (somente consulta;
                 alterações aqui não são salvas)</span>
               <button class="btn btn-sm" data-ctx="exit">✕ Fechar contexto</button>`;
         } else {
@@ -220,8 +226,13 @@
                 buttons.push(`<button class="btn btn-sm btn-primary" data-ctx="save">💾 ${ctx.role === validatorRole() ? "Salvar correção" : "Salvar rascunho"}</button>`);
                 if (ctx.role === builderRole()) buttons.push(`<button class="btn btn-sm btn-emerald" data-ctx="submit">🛡️ Salvar e submeter</button>`);
             }
-            if (ctx.candidates && ctx.candidates.length && ctx.canSave && ctx.role === builderRole()) {
-                buttons.push(`<button class="btn btn-sm btn-amber" data-ctx="candidates">🤖 Aplicar candidatos (${ctx.candidates.length})</button>`);
+            const evoTriples = evolutionTriples(ctx.candidates);
+            const llmCands = (ctx.candidates || []).filter((c) => c.kind !== "triple");
+            if (evoTriples.length && ctx.canSave && ctx.role === builderRole()) {
+                buttons.push(`<button class="btn btn-sm btn-amber" data-ctx="evolution">🧩 Escolher triplas da evolução (${evoTriples.length})</button>`);
+            }
+            if (llmCands.length && ctx.canSave && ctx.role === builderRole()) {
+                buttons.push(`<button class="btn btn-sm btn-amber" data-ctx="candidates">🤖 Aplicar candidatos (${llmCands.length})</button>`);
             }
             buttons.push(`<button class="btn btn-sm" data-ctx="open">📄 Proposta</button>`);
             buttons.push(`<button class="btn btn-sm" data-ctx="exit">✕</button>`);
@@ -236,7 +247,8 @@
                 const a = b.dataset.ctx;
                 if (a === "save") saveWorkingCopy(false);
                 else if (a === "submit") saveWorkingCopy(true);
-                else if (a === "candidates") applyCandidatesToEditor(ctx.candidates);
+                else if (a === "candidates") applyCandidatesToEditor(ctx.candidates.filter((c) => c.kind !== "triple"));
+                else if (a === "evolution") chooseEvolutionTriples(ctx);
                 else if (a === "open") openGov("solicitacoes", { proposalId: ctx.proposalId });
                 else if (a === "exit") exitContext();
             };
@@ -283,6 +295,32 @@
         showToast(`${ontology.name} v${version} aberta no editor.`);
     }
 
+    // Duas versões publicadas lado a lado na linha do tempo do editor: a anterior e a nova, com o diff destacado
+    async function compareVersionsInEditor(ontology, prior, version) {
+        const get = (v) => api("GET", `/api/ontologies/${ontology.id}/versions/${encodeURIComponent(v)}?format=raw`);
+        const [oldText, newText] = await Promise.all([get(prior), get(version)]);
+        loadIntoEditor([{ text: oldText, label: `${ontology.name} v${prior}` }, { text: newText, label: `${ontology.name} v${version}` }]);
+        OntoGov.context = { kind: "version", ontologyId: ontology.id, ontologyName: ontology.name, version, compareWith: prior };
+        OntoGov.loadedExport = null;
+        closeGov();
+        renderContextBar();
+        showToast(`Comparando v${prior} → v${version}: verde = adicionado, amarelo = modificado, vermelho = removido.`);
+    }
+
+    // Versão atual lida direto do Neo4j: o servidor remonta a ontologia a partir das triplas do grafo
+    async function openNeo4jInEditor(ontology) {
+        const r = await api("GET", `/api/ontologies/${ontology.id}/neo4j`);
+        loadIntoEditor([{ text: r.content, label: `${ontology.name} v${r.version} (Neo4j)` }]);
+        OntoGov.context = {
+            kind: "version", source: "neo4j", ontologyId: ontology.id, ontologyName: ontology.name,
+            version: r.version, triples: r.triples_read
+        };
+        OntoGov.loadedExport = null;
+        closeGov();
+        renderContextBar();
+        showToast(`${ontology.name} v${r.version} carregada do Neo4j (${r.triples_read} triplas).`);
+    }
+
     async function openProposalInEditor(p) {
         const user = OntoGov.auth.user;
         const base = await api("GET", `/api/proposals/${p.id}/working-copy?which=base`);
@@ -303,7 +341,8 @@
             status: p.status,
             role: user.role,
             canSave,
-            candidates: p.candidates || []
+            candidates: p.candidates || [],
+            source: p.source || ""
         };
         OntoGov.loadedExport = serializeToOWLRDF();
         closeGov();
@@ -343,6 +382,58 @@
         } catch (err) {
             showToast("Não foi possível salvar: " + err.message);
         }
+    }
+
+    // ------------------------------------------------------------------
+    // Arquivo de evolução: o Engenheiro carrega e envia; o Especialista escolhe as triplas
+    // ------------------------------------------------------------------
+    const evolutionTriples = (cands) => (cands || []).filter((c) => c.kind === "triple");
+
+    // Abre a revisão de triplas (✨ Triplas) com as triplas anexadas à solicitação, todas marcadas:
+    // o Especialista desmarca as que não fazem sentido e aplica na cópia de trabalho.
+    function chooseEvolutionTriples(ctx) {
+        evoDefaults = { source: ctx.source || `Solicitação #${ctx.proposalId}` };
+        openEvolutionModal(evolutionTriples(ctx.candidates).map((c) => ({ enabled: true, role: c.role, s: c.s, p: c.p, o: c.o })));
+        showToast("Desmarque as triplas que não fazem sentido e aplique as demais na cópia de trabalho.");
+    }
+
+    OntoGov.onEvoModalOpen = function () {
+        const btn = $("btnSendEvo");
+        const user = OntoGov.auth.user;
+        const ctx = OntoGov.context;
+        const show = !!user && user.role === validatorRole() && can("solicitar_alteracao") && !(ctx && ctx.kind === "proposal");
+        btn.style.display = show ? "" : "none";
+    };
+
+    async function sendEvolutionToSpecialist() {
+        const rows = evoRows.filter((r) => r.enabled && r.s && r.p && r.o);
+        if (!rows.length) return showToast("Nenhuma tripla ativa para enviar.");
+        const ctx = OntoGov.context;
+        state.pendingEvolution = {
+            rows: rows.map((r) => ({ role: r.role, s: r.s, p: r.p, o: r.o })),
+            meta: evoFileMeta || {},
+            source: evoDefaults.source || ""
+        };
+        document.getElementById("evoModal").classList.remove("open");
+        try {
+            await ensureMeta();
+            await loadOntologies();
+        } catch (_) { /* o formulário mostra o erro ao registrar */ }
+        openGov("solicitacoes", { newProposal: ctx && ctx.ontologyId ? ctx.ontologyId : "" });
+    }
+
+    function evolutionTableHtml(rows, title) {
+        const roles = {
+            tbox_rel: "Relação", tbox_sub: "Hierarquia", tbox_disj: "Disjunção", tbox_data: "Atributo",
+            abox_type: "Instância", abox_rel: "Relação (A-BOX)", abox_data: "Valor", meta: "Metadado FAIR"
+        };
+        return `
+          <details class="gov-details" open><summary>${title} (${rows.length})</summary>
+          <div class="table-scroll evo-attached"><table class="gov-table">
+            <thead><tr><th>Papel</th><th>Sujeito</th><th>Predicado</th><th>Objeto</th></tr></thead>
+            <tbody>${rows.map((r) => `<tr><td>${esc(roles[r.role] || r.role)}</td><td><code>${esc(r.s)}</code></td>
+              <td><code>${esc(r.p)}</code></td><td class="small">${esc(r.o)}</td></tr>`).join("")}</tbody>
+          </table></div></details>`;
     }
 
     function applyCandidatesToEditor(candidates) {
@@ -597,7 +688,7 @@
             ${o.description ? `<p>${esc(o.description)}</p>` : ""}
             <div class="gov-muted">${o.open_proposals} proposta(s) em aberto · cadastrada por ${esc(o.created_by_name || "—")} em ${fmtDate(o.created_at)}</div>
             <div class="form-row wrap">
-              <button class="btn btn-sm btn-primary" data-open-onto="${o.id}">🌐 Abrir versão atual no editor</button>
+              <button class="btn btn-sm btn-primary" data-open-onto="${o.id}" title="Lê todas as triplas da versão atual no Neo4j e abre no editor 3D">🗄️ Abrir do Neo4j no editor</button>
               <button class="btn btn-sm" data-versions="${o.id}">🕒 Versões</button>
               <button class="btn btn-sm" data-git="${o.id}">🌿 Histórico Git</button>
               <button class="btn btn-sm" data-new-prop="${o.id}">📝 Solicitar alteração</button>
@@ -616,7 +707,7 @@
         if (reg) reg.onclick = () => showRegisterForm($("registerBox"));
         body.querySelectorAll("[data-open-onto]").forEach((b) => (b.onclick = async () => {
             const o = state.ontologies.find((x) => String(x.id) === b.dataset.openOnto);
-            try { await openVersionInEditor(o, o.current_version); } catch (e) { showToast(e.message); }
+            try { await openNeo4jInEditor(o); } catch (e) { showToast(e.message); }
         }));
         body.querySelectorAll("[data-versions]").forEach((b) => (b.onclick = () => { state.view = { versionsOf: +b.dataset.versions }; renderGov(); }));
         body.querySelectorAll("[data-git]").forEach((b) => (b.onclick = () => { state.view = { gitOf: +b.dataset.git }; renderGov(); }));
@@ -699,12 +790,16 @@
                 <td>${esc(v.reasoner_status || "—")} · ${v.inferred_count} inf.</td>
                 <td class="nowrap">
                   <button class="btn btn-sm" data-open-ver="${esc(v.version)}">🌐 Editor</button>
+                  ${v.prior_version ? `<button class="btn btn-sm" data-compare="${esc(v.version)}" data-prior="${esc(v.prior_version)}"
+                    title="Abre a versão anterior e esta no editor 3D, com o diff destacado">🔀 Comparar com v${esc(v.prior_version)}</button>` : ""}
                   <button class="btn btn-sm" data-doc="${esc(v.version)}">📄 Doc</button>
                   ${can("exportar_ontologia") ? `<a class="btn btn-sm" href="/api/ontologies/${o.id}/versions/${encodeURIComponent(v.version)}?format=owl">⬇ .owl</a>` : ""}
                 </td>
               </tr>`).join("")}</tbody></table></div>`;
         $("govBack").onclick = () => { state.view = null; renderGov(); };
         body.querySelectorAll("[data-open-ver]").forEach((b) => (b.onclick = () => openVersionInEditor(o, b.dataset.openVer).catch((e) => showToast(e.message))));
+        body.querySelectorAll("[data-compare]").forEach((b) => (b.onclick = () =>
+            compareVersionsInEditor(o, b.dataset.prior, b.dataset.compare).catch((e) => showToast(e.message))));
         body.querySelectorAll("[data-doc]").forEach((b) => (b.onclick = () => { state.view = { doc: { ontology: o, version: b.dataset.doc } }; renderGov(); }));
         body.querySelectorAll("[data-prop]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); openGov("solicitacoes", { proposalId: +a.dataset.prop }); }));
     }
@@ -773,7 +868,7 @@
             <tbody>${rows.map((p) => `
               <tr data-pid="${p.id}">
                 <td>${p.id}</td>
-                <td>${esc(p.title)}${p.candidates_count ? ` <span class="badge-pill">🤖 ${p.candidates_count}</span>` : ""}</td>
+                <td>${esc(p.title)}${p.candidates_count ? ` <span class="badge-pill">🤖 ${p.candidates_count}</span>` : ""}${p.evolution_count ? ` <span class="badge-pill" title="Triplas do arquivo de evolução">📎 ${p.evolution_count}</span>` : ""}</td>
                 <td>${esc(p.ontology_name)}</td>
                 <td>${statusChip(p.status)}</td>
                 <td>${p.origin === "automatica" ? "🤖 automática" : "👤 humana"}</td>
@@ -791,6 +886,7 @@
     }
 
     function renderNewProposal(body, ontologyId) {
+        const evo = state.pendingEvolution;
         if (!state.ontologies.length) {
             body.innerHTML = `<div class="gov-empty"><p>Cadastre uma ontologia antes de abrir solicitações.</p></div>`;
             return;
@@ -807,18 +903,36 @@
               <label>Fonte do conhecimento (dcterms:source)<input class="input" id="npSource" placeholder="Documento, norma ou URL" /></label>
               <label class="span2">Evidência<textarea class="textarea" id="npEvidence" rows="2"></textarea></label>
             </div>
+            ${evo ? `<div class="gov-evo-attach">📎 <strong>${evo.rows.length} tripla(s) do arquivo de evolução</strong> serão anexadas.
+                O ${esc(OntoGov.meta ? OntoGov.meta.roles[builderRole()] : "Especialista de Domínio")} escolhe as que fazem sentido.
+                <button class="btn btn-sm" id="npDropEvo">Remover anexo</button></div>
+              ${evolutionTableHtml(evo.rows, "Triplas anexadas")}` : ""}
             <p class="gov-hint">Solicitante, origem (humana) e data são registrados automaticamente. A solicitação entra como <strong>Pendente</strong>.</p>
             <div class="form-row"><button class="btn btn-emerald btn-sm" id="npSubmit">Registrar solicitação</button></div>
           </div>`;
+        if (evo) {
+            const m = evo.meta || {};
+            const newTerms = [...new Set(evo.rows.filter((r) => r.role !== "meta").map((r) => r.s))];
+            $("npTitle").value = m.title || "Evolução da ontologia (arquivo de triplas)";
+            $("npDesc").value = m.description || `Avaliar ${evo.rows.length} triplas de evolução da ontologia.`;
+            $("npJust").value = m.justification || "";
+            $("npSource").value = evo.source || "";
+            $("npAffected").value = newTerms.join(", ");
+            $("npEvidence").value = `${evo.rows.length} tripla(s) anexadas a partir do arquivo de evolução.`;
+            $("npDropEvo").onclick = () => { state.pendingEvolution = null; renderNewProposal(body, $("npOnto").value); };
+        }
         $("govBack").onclick = () => { state.view = null; renderGov(); };
         $("npSubmit").onclick = async () => {
             try {
                 const p = await api("POST", "/api/proposals", {
                     ontology_id: +$("npOnto").value, title: $("npTitle").value, description: $("npDesc").value,
                     justification: $("npJust").value, affected_elements: $("npAffected").value,
-                    source: $("npSource").value, evidence: $("npEvidence").value
+                    source: $("npSource").value, evidence: $("npEvidence").value,
+                    evolution_triples: evo ? evo.rows : undefined
                 });
-                showToast(`Solicitação #${p.id} registrada.`);
+                state.pendingEvolution = null;
+                showToast(evo ? `Solicitação #${p.id} registrada com ${evo.rows.length} triplas. O Especialista de Domínio foi notificado.`
+                    : `Solicitação #${p.id} registrada.`);
                 openGov("solicitacoes", { proposalId: p.id });
             } catch (e) {
                 showToast(e.message);
@@ -868,7 +982,14 @@
     }
 
     function candidatesHtml(cands) {
-        if (!cands || !cands.length) return "";
+        const triples = evolutionTriples(cands);
+        cands = (cands || []).filter((c) => c.kind !== "triple");
+        const evo = triples.length ? evolutionTableHtml(triples, "📎 Triplas do arquivo de evolução") : "";
+        if (!cands.length) return evo;
+        return evo + llmCandidatesHtml(cands);
+    }
+
+    function llmCandidatesHtml(cands) {
         const kinds = { class: "Classe", object_property: "Relação", datatype_property: "Atributo" };
         return `
           <details class="gov-details" open><summary>🤖 Candidatos do Agente LLM (${cands.length})</summary>
@@ -1298,6 +1419,7 @@
     // ------------------------------------------------------------------
     function bind() {
         $("btnOpenGov").onclick = () => openGov(state.tab);
+        $("btnSendEvo").onclick = sendEvolutionToSpecialist;
         $("btnCloseGov").onclick = closeGov;
         $("btnGovLogout").onclick = logout;
         $("btnGovNotif").onclick = (e) => toggleNotifPanel(e.currentTarget);

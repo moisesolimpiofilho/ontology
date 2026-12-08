@@ -764,6 +764,16 @@ body {
     vertical-align: top;
 }
 
+/* Linha desmarcada na revisão das triplas de evolução */
+.evo-table tr.evo-off td > *:not(:first-child),
+.evo-table tr.evo-off td:not(:first-child) {
+    opacity: 0.45;
+}
+
+.evo-table tr.evo-off input.input {
+    text-decoration: line-through;
+}
+
 .term-status {
     font-size: 10px;
     margin-top: 3px;
@@ -1644,4 +1654,22 @@ body.ui-read-only #inspectorContent button {
     font-size: 12px;
     color: var(--text-dim);
     text-align: center;
+}
+
+/* Triplas do arquivo de evolução anexadas a uma solicitação */
+.gov-evo-attach {
+    margin: 10px 0 4px;
+    padding: 8px 10px;
+    border: 1px dashed var(--accent-amber, #f59e0b);
+    border-radius: 8px;
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.evo-attached {
+    max-height: 260px;
+    overflow-y: auto;
 }

@@ -165,6 +165,19 @@ def version(oid, version):
     return jsonify(v)
 
 
+@gov_bp.get("/ontologies/<int:oid>/neo4j")
+@require_permission("consultar_ontologia")
+def ontology_from_neo4j(oid):
+    """Versão atual da ontologia lida direto do Neo4j (todas as triplas), para abrir no editor 3D."""
+    onto = governance.get_ontology(oid)
+    try:
+        content, meta = governance.load_from_neo4j(onto)
+    except Exception:
+        current_app.logger.exception("Falha ao ler a ontologia %s do Neo4j", oid)
+        return jsonify({"error": "Não foi possível ler a ontologia do Neo4j. Verifique se o banco está no ar."}), 503
+    return jsonify({"ontology_id": oid, "iri": onto["iri"], "content": content, **meta})
+
+
 @gov_bp.get("/ontologies/<int:oid>/git-log")
 @require_permission("consultar_historico")
 def git_log(oid):
@@ -226,7 +239,8 @@ def create_proposal():
     if isinstance(affected, str):
         affected = [a for a in affected.replace("\n", ",").split(",")]
     p = governance.create_proposal(current_user(), d.get("ontology_id"), d.get("title"), d.get("description"),
-                                   d.get("justification"), affected, d.get("source"), d.get("evidence"))
+                                   d.get("justification"), affected, d.get("source"), d.get("evidence"),
+                                   candidates=governance.evolution_candidates(d.get("evolution_triples")))
     return jsonify(_public_proposal(p)), 201
 
 

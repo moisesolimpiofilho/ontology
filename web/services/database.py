@@ -2,7 +2,8 @@
 
 - MongoDB: snapshot de cada versão publicada (XML bruto + estrutura), execuções do Agente LLM
   e o histórico de alterações do editor 3D (linha do tempo de versões).
-- Neo4j: grafo da ontologia publicada.
+- Neo4j: grafo da ontologia publicada (projeção semântica) e todas as suas triplas RDF
+  (services/rdf_store.py), de onde o editor carrega a ontologia.
 """
 from datetime import datetime, timezone
 
@@ -10,6 +11,7 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 import extensions
+from services import rdf_store
 
 
 # ---------------------------------------------------------------------------
@@ -84,12 +86,13 @@ def _local_name(uri):
 
 
 def _write_graph(tx, parsed, iri):
+    # name: legenda padrão dos nós no Neo4j Browser (rótulo, ou o nome local do IRI)
     tx.run(
         "UNWIND $rows AS row "
         "MERGE (c:Class {uri: row.uri}) "
-        "SET c.label = row.label, c.comment = row.comment "
+        "SET c.label = row.label, c.comment = row.comment, c.name = row.name "
         + _ADD_ONTOLOGY.format(v="c"),
-        rows=parsed["classes"], iri=iri,
+        rows=[{**c, "name": c["label"] or _local_name(c["uri"])} for c in parsed["classes"]], iri=iri,
     )
 
     subclass_rows = [{"child": c["uri"], "parent": p} for c in parsed["classes"] for p in c["parents"]]
@@ -119,9 +122,9 @@ def _write_graph(tx, parsed, iri):
     tx.run(
         "UNWIND $rows AS row "
         "MERGE (i:Individual {uri: row.uri}) "
-        "SET i.label = row.label "
+        "SET i.label = row.label, i.name = row.name "
         + _ADD_ONTOLOGY.format(v="i"),
-        rows=parsed["individuals"], iri=iri,
+        rows=[{**i, "name": i["label"] or _local_name(i["uri"])} for i in parsed["individuals"]], iri=iri,
     )
 
     type_rows = [{"ind": ind["uri"], "type": t} for ind in parsed["individuals"] for t in ind["types"]]
@@ -143,10 +146,16 @@ def _replace_graph(tx, parsed, iri):
     _write_graph(tx, parsed, iri)
 
 
-def save_to_neo4j(parsed, base_iri, replace=False):
+def save_to_neo4j(parsed, base_iri, replace=False, raw_content=None, version=None):
     """Grava todo o grafo em UMA transação: ou entra tudo, ou nada.
 
     replace=True: o grafo da ontologia passa a refletir exatamente esta versão.
+    raw_content: grava também todas as triplas RDF (o editor carrega a ontologia direto do Neo4j).
     """
+    def work(tx):
+        (_replace_graph if replace else _write_graph)(tx, parsed, base_iri)
+        if raw_content is not None:
+            rdf_store.write_triples(tx, raw_content, base_iri, version)
+
     with extensions.neo4j_driver.session() as session:
-        session.execute_write(_replace_graph if replace else _write_graph, parsed, base_iri)
+        session.execute_write(work)
