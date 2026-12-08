@@ -6,6 +6,7 @@ a linha do tempo que o editor grava a cada alteração e restaura ao abrir.
 from flask import Blueprint, current_app, jsonify, request
 
 import extensions
+from services.auth import require_permission
 from services.database import save_ontology_history
 
 api_bp = Blueprint('api', __name__, url_prefix='/api')
@@ -31,6 +32,7 @@ def get_ontology_history():
 
 
 @api_bp.post('/ontologies/history')
+@require_permission("registrar_versao_editor")
 def add_ontology_history():
     data = request.get_json(silent=True)
     if not isinstance(data, dict):

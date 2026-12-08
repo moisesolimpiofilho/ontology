@@ -37,6 +37,9 @@ def test_role_split():
     ("solicitar_alteracao", {"engenheiro", "especialista", "stakeholder", "agente"}),
     ("comentar", {"engenheiro", "especialista", "stakeholder"}),
     ("consultar_historico", {"engenheiro", "especialista", "stakeholder", "agente"}),
+    # Stakeholder só visualiza: não exporta nem altera nada no editor
+    ("exportar_ontologia", {"engenheiro", "especialista"}),
+    ("registrar_versao_editor", {"engenheiro", "especialista"}),
 ])
 def test_permission_matrix(action, allowed):
     assert set(PERMISSIONS[action]) == allowed

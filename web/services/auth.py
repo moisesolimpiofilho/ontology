@@ -37,6 +37,9 @@ PERMISSIONS = {
     "submeter_verificacao": frozenset({BUILDER_ROLE}),
     "validar_alteracao": frozenset({VALIDATOR_ROLE}),       # aprovar, rejeitar, solicitar ajustes
     "publicar_versao": frozenset({VALIDATOR_ROLE}),         # publica o pacote preparado pelo agente
+    # O Stakeholder só visualiza a ontologia e sua evolução: não exporta nem altera nada no editor.
+    "exportar_ontologia": frozenset({"engenheiro", "especialista"}),       # baixar o .owl
+    "registrar_versao_editor": frozenset({"engenheiro", "especialista"}),  # gravar alterações do editor 3D
 }
 
 AGENT_USERNAME = "agente-llm"

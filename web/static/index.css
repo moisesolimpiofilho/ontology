@@ -1503,3 +1503,22 @@ body.ui-triples-only .sidebar {
 body.ui-triples-only .workspace {
     grid-template-rows: 1fr;
 }
+
+/* Sem permissão de exportar: some o "Exportar .OWL" e o código OWL/RDF da aba 3D/XML */
+body.ui-no-export #btnDownloadOwl,
+body.ui-no-export #xmlEditorCard {
+    display: none;
+}
+
+/* Stakeholder (somente leitura): vê a ontologia e a evolução, sem carregar, criar ou editar.
+   Os campos do Inspetor são desabilitados em lockInspectorForReading() (index.js). */
+body.ui-read-only #btnLoadOwl,
+body.ui-read-only #btnLoadEvoFile,
+body.ui-read-only #btnOpenEvoModal,
+body.ui-read-only #btnDownloadOwl,
+body.ui-read-only #xmlEditorCard,
+body.ui-read-only [data-right-tab="create"],
+body.ui-read-only #rightTabCreate,
+body.ui-read-only #inspectorContent button {
+    display: none !important;
+}

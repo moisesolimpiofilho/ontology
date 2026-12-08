@@ -583,7 +583,7 @@
                 <td class="nowrap">
                   <button class="btn btn-sm" data-open-ver="${esc(v.version)}">🌐 Editor</button>
                   <button class="btn btn-sm" data-doc="${esc(v.version)}">📄 Doc</button>
-                  <a class="btn btn-sm" href="/api/ontologies/${o.id}/versions/${encodeURIComponent(v.version)}?format=owl">⬇ .owl</a>
+                  ${can("exportar_ontologia") ? `<a class="btn btn-sm" href="/api/ontologies/${o.id}/versions/${encodeURIComponent(v.version)}?format=owl">⬇ .owl</a>` : ""}
                 </td>
               </tr>`).join("")}</tbody></table></div>`;
         $("govBack").onclick = () => { state.view = null; renderGov(); };
@@ -1152,7 +1152,8 @@
             cadastrar_ontologia: "Cadastrar ontologias", analisar_proposta: "Assumir/analisar solicitação",
             editar_ontologia: "Criar/alterar classes, relações e triplas", corrigir_triplas: "Corrigir novas triplas",
             submeter_verificacao: "Submeter à verificação automática", validar_alteracao: "Validar / aprovar / rejeitar",
-            publicar_versao: "Publicar nova versão (pacote preparado pelo agente)"
+            publicar_versao: "Publicar nova versão (pacote preparado pelo agente)",
+            exportar_ontologia: "Exportar a ontologia (.owl)", registrar_versao_editor: "Alterar a ontologia no editor 3D"
         };
         const user = OntoGov.auth.user;
         body.innerHTML = `

@@ -30,6 +30,12 @@ let versionPersistenceQueue = Promise.resolve();
 const TRIPLES_ONLY_ROLES = ["especialista"];
 const triplesOnlyUI = TRIPLES_ONLY_ROLES.includes(window.ONTOCUBE_ME?.user?.role);
 
+// Somente leitura (Stakeholder): vê a ontologia e sua evolução, sem exportar nem alterar nada.
+// Vem das mesmas permissões que o servidor aplica (services/auth.py).
+const myPermissions = window.ONTOCUBE_ME?.permissions || [];
+const readOnlyUI = !myPermissions.includes("registrar_versao_editor");
+const canExportUI = myPermissions.includes("exportar_ontologia");
+
 const uiState = {
     selectedId: null,
     selectedKind: null,      // "class" | "objProp" | "dataProp" | "individual"
@@ -367,7 +373,8 @@ function createVersionSnapshot(actionLabel, resetHistory = false) {
         version: verNum,
         timestamp: now.toLocaleString("pt-BR"),
         label: actionLabel || `Alteração v${verNum}`,
-        parentVersion: parentEntry?.persisted ? parentEntry.version : null,
+        // Em somente leitura nada vai ao servidor: a versão pai usa a numeração local da sessão
+        parentVersion: parentEntry && (parentEntry.persisted || readOnlyUI) ? parentEntry.version : null,
         snapshot: snap
     };
     versionState.history.push(entry);
@@ -379,6 +386,7 @@ function createVersionSnapshot(actionLabel, resetHistory = false) {
 }
 
 function persistVersionSnapshot(entry, parentEntry) {
+    if (readOnlyUI) return;  // quem só visualiza não grava no histórico do servidor
     versionPersistenceQueue = versionPersistenceQueue.then(async () => {
         const response = await fetch("/api/ontologies/history", {
             method: "POST",
@@ -2757,6 +2765,17 @@ function updateEmptyStageOverlay() {
     }
 
     overlay.style.display = "flex";
+    if (readOnlyUI) {
+        const empty = realClasses <= 0 && ontology.individuals.size === 0;
+        title.textContent = empty ? "OntoCube 3D" : `Ontologia Carregada (${realClasses} classes)`;
+        desc.innerHTML = empty
+            ? "Abra uma ontologia e suas versões em <strong>🏛️ Governança</strong> para visualizá-la aqui."
+            : "Selecione uma <strong>classe</strong> na árvore à esquerda ou clique abaixo para exibir toda a floresta. A aba <strong>🕒 Versões</strong> mostra a evolução.";
+        actions.innerHTML = empty
+            ? `<button class="btn btn-amber" onclick="document.getElementById('btnOpenGov').click()">🏛️ Governança</button>`
+            : `<button class="btn btn-primary" onclick="showAllOntologyOnStage()">🌲 Exibir Toda a Ontologia</button>`;
+        return;
+    }
     if (triplesOnlyUI) {
         const empty = realClasses <= 0 && ontology.individuals.size === 0;
         title.textContent = empty ? "OntoCube 3D Pronto" : `Ontologia Carregada (${realClasses} classes)`;
@@ -2785,6 +2804,17 @@ function updateEmptyStageOverlay() {
           <button class="btn btn-primary" onclick="showAllOntologyOnStage()">🌲 Exibir Toda a Ontologia</button>
         `;
     }
+}
+
+// O Inspetor é redesenhado a cada seleção: em somente leitura, cada redesenho sai com os campos
+// desabilitados (os botões de salvar, excluir e adicionar somem pelo CSS de .ui-read-only).
+function lockInspectorForReading() {
+    const container = document.getElementById("inspectorContent");
+    const lock = () => container.querySelectorAll("input, select, textarea").forEach((el) => {
+        el.disabled = true;
+    });
+    new MutationObserver(lock).observe(container, { childList: true, subtree: true });
+    lock();
 }
 
 function showAllOntologyOnStage() {
@@ -4602,6 +4632,11 @@ window.addEventListener("DOMContentLoaded", () => {
     if (triplesOnlyUI) {
         document.body.classList.add("ui-triples-only");
         updateWorkspacePanels();
+    }
+    if (!canExportUI) document.body.classList.add("ui-no-export");
+    if (readOnlyUI) {
+        document.body.classList.add("ui-read-only");
+        lockInspectorForReading();
     }
     setupToolbarScroll();
     loadPersistedHistory().then((result) => {

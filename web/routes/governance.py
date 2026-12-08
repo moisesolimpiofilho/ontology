@@ -130,6 +130,8 @@ def version(oid, version):
     v = governance.get_version(oid, version)
     fmt = request.args.get("format")
     if fmt == "owl":
+        if not auth.has_permission(current_user(), "exportar_ontologia"):
+            return jsonify({"error": "Seu papel não permite exportar a ontologia."}), 403
         onto = governance.get_ontology(oid)
         return Response(v["content"], mimetype="application/rdf+xml",
                         headers={"Content-Disposition": f'attachment; filename="{onto["slug"]}-{version}.owl"'})

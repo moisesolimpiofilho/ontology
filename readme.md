@@ -30,7 +30,7 @@ Sobe com **Docker Compose**: aplicação Flask + serviço de agentes LLM + Neo4j
 |---|---|
 | Especialista de Domínio | **Faz os ajustes**: assume a solicitação, edita a cópia de trabalho e submete à verificação. |
 | Engenheiro de Conhecimento | **Aprova**: valida, aprova, rejeita, solicita ajustes e corrige triplas durante a validação; publica o pacote preparado pelo agente; cadastra ontologias e dispara a ingestão do Agente LLM. |
-| Stakeholder | Consultar ontologias e versões, registrar solicitações, comentar. |
+| Stakeholder | Visualizar a ontologia e sua evolução (versões e diff), registrar solicitações, comentar. **Não exporta nem altera nada**: no editor só ficam Governança, Explorador, Inspetor (somente leitura) e o palco 3D. |
 | Agentes LLM (automáticos) | **agente-publicacao**: reage à aprovação e prepara a publicação. **agente-ontology-learning**: gera candidatos e abre solicitações. Nunca aprovam nem publicam. |
 
 Contas padrão, garantidas em todo boot (inclusive em bancos que já têm usuários), todas com a senha `Sardinha123!` (configurável em `DEFAULT_USERS_PASSWORD`):
