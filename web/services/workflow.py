@@ -124,9 +124,10 @@ def check(action, user, p):
     if action == "aprovar":
         if status != "em_validacao":
             return False, "Só propostas em validação podem ser aprovadas."
-        # Separação de responsabilidades: quem pediu ou construiu a alteração não aprova.
-        if user["id"] in (p.get("requester_id"), p.get("assignee_id")):
-            return False, "O responsável por uma alteração não aprova a própria proposta."
+        # Separação de responsabilidades: quem escreveu as triplas (o responsável pelos ajustes) não as aprova.
+        # Quem só abriu a solicitação pode aprovar: o Engenheiro que carregou a evolução valida e aplica.
+        if user["id"] == p.get("assignee_id"):
+            return False, "Quem fez os ajustes nas triplas não aprova a própria alteração."
         report = p.get("check_report") or {}
         if not report.get("ok") or report.get("working_commit") != p.get("working_commit"):
             return False, "A versão atual da cópia de trabalho não passou pela verificação automática."

@@ -170,8 +170,9 @@ _, cur = esp.call("GET", f"/api/proposals/{p3['id']}/working-copy", raw=True)
 check("cópia de trabalho parte da v1.1.0", "Professor" in cur)
 s, p3 = esp.call("POST", f"/api/proposals/{p3['id']}/working-copy",
                  {"base_export": owl(PESSOA), "new_export": owl(PESSOA + fair_class("Monitor")), "submit": True})
-s, err = eng.call("POST", f"/api/proposals/{p3['id']}/actions/aprovar")
-check("engenheiro não aprova a própria solicitação (409)", s == 409 and "própria" in err.get("error", ""), err)
+_, d3 = eng.call("GET", f"/api/proposals/{p3['id']}")
+check("engenheiro pode aprovar a solicitação que ele abriu (as triplas são do especialista)",
+      d3["actions"]["aprovar"]["allowed"], d3["actions"]["aprovar"])
 eng.call("POST", f"/api/proposals/{p3['id']}/actions/rejeitar", {"reason": "Teste de separação."})
 
 # --- inconsistência lógica ------------------------------------------------------

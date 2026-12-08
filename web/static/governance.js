@@ -1286,7 +1286,7 @@
           <ul class="gov-hint">
             <li>O <strong>${esc(meta.roles[builderRole()])}</strong> faz os ajustes na ontologia; o <strong>${esc(meta.roles[validatorRole()])}</strong> aprova e publica.</li>
             <li>A aprovação gera o evento <code>proposta.aprovada</code> na mensageria; o agente LLM prepara o pacote (versão, reverificação, notas) e um humano publica.</li>
-            <li>Quem solicitou ou construiu a alteração não aprova a própria proposta.</li>
+            <li>Quem fez os ajustes nas triplas não aprova a própria alteração (quem só abriu a solicitação pode aprovar).</li>
             <li>Nenhuma alteração gerada automaticamente é publicada sem validação humana.</li>
             <li>A publicação só é permitida para propostas com status <strong>Aprovada</strong>.</li>
             <li>Licença padrão das ontologias: <strong>CC BY 4.0</strong> (ou CC0), declarada em <code>dcterms:license</code>.</li>

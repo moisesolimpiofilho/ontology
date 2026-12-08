@@ -34,5 +34,5 @@ Resultado: **Em validação** (tudo certo) ou **Inconsistente** (volta ao Especi
 
 ## Regras de separação de responsabilidades
 
-- Quem solicitou ou fez os ajustes não aprova a própria proposta.
+- Quem fez os ajustes nas triplas não aprova a própria alteração. Quem só abriu a solicitação pode aprovar (o Engenheiro que carregou um arquivo de evolução valida e aplica as triplas escolhidas pelo Especialista).
 - Nenhuma alteração gerada automaticamente é publicada sem aprovação humana.

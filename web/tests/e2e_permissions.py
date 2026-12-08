@@ -328,8 +328,9 @@ _, B = new_proposal(eng, "Pedido do próprio engenheiro")
 pid = B["id"]
 act(esp, "iniciar_analise")
 save(esp, fair_class("Monitor"))
-s, b = act(eng, "aprovar")
-check(G, "engenheiro NÃO aprova o que ele mesmo solicitou (409)", s == 409 and "própria" in b.get("error", ""), (s, b))
+_, b = eng.call("GET", f"/api/proposals/{pid}")
+check(G, "engenheiro pode aprovar o que ele solicitou (as triplas são do especialista)",
+      b["actions"]["aprovar"]["allowed"], b["actions"]["aprovar"])
 FIXTURE_VALIDACAO = pid  # fica em validação para o teste pela interface
 
 # --- Propostas deixadas em cada status para o teste pela interface ---------------

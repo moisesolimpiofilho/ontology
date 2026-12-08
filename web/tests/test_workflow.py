@@ -95,8 +95,13 @@ def test_engineer_approves_verified_proposal():
     assert not workflow.check("aprovar", ESP, _validated())[0]
 
 
-def test_requester_cannot_approve_own_proposal():
-    ok, reason = workflow.check("aprovar", ENG, _validated(requester_id=ENG["id"]))
+def test_requester_can_approve_the_request_he_opened():
+    # A separação vale para as triplas: quem só abriu a solicitação pode validar e aplicar
+    assert workflow.check("aprovar", ENG, _validated(requester_id=ENG["id"]))[0]
+
+
+def test_author_of_the_triples_cannot_approve_them():
+    ok, reason = workflow.check("aprovar", ENG, {**_validated(), "assignee_id": ENG["id"]})
     assert not ok and "própria" in reason
 
 
