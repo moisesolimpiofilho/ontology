@@ -6,6 +6,7 @@ services:
   neo4j:
     image: neo4j:5-community
     container_name: neo4j_db
+    restart: unless-stopped  # volta sozinho quando o Docker reinicia (o app depende dele)
     ports:
       - "127.0.0.1:7474:7474"  # Interface Web (Browser)
       - "127.0.0.1:7687:7687"  # Protocolo Bolt (para aplicações)
@@ -25,6 +26,7 @@ services:
   postgres:
     image: postgres:16-alpine
     container_name: postgres_db
+    restart: unless-stopped  # volta sozinho quando o Docker reinicia (o app depende dele)
     ports:
       - "127.0.0.1:5432:5432"
     environment:
@@ -43,6 +45,7 @@ services:
   mongo:
     image: mongo:7
     container_name: mongo_db
+    restart: unless-stopped  # volta sozinho quando o Docker reinicia (o app depende dele)
     ports:
       - "127.0.0.1:27017:27017"
     environment:
@@ -61,6 +64,7 @@ services:
   redis:
     image: redis:7
     container_name: redis_ontocube
+    restart: unless-stopped  # volta sozinho quando o Docker reinicia (o app depende dele)
     command: ["redis-server", "--appendonly", "yes"]  # persiste o stream em disco
     volumes:
       - redis_data:/data
